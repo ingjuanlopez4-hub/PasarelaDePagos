@@ -2,8 +2,8 @@ import Link from "next/link";
 import { pool } from "@/lib/db";
 import { requireActor } from "@/lib/session";
 import { formatMXN } from "@/lib/money";
-import { formatDateTime } from "@/lib/time";
-import { listSales } from "@/domain/sales";
+import { formatDateTime, formatDate } from "@/lib/time";
+import { listSales, collectionsSummary, DUE_SOON_DAYS } from "@/domain/sales";
 import { merchantSummary } from "@/domain/reports";
 import { getProviderAccount } from "@/domain/accounts";
 import { commercialLabel, collectionLabel, pillClass } from "@/lib/labels";
@@ -12,10 +12,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const actor = await requireActor();
   const sp = await searchParams;
   const filters = { status: sp.estado, q: sp.q, from: sp.desde, to: sp.hasta };
-  const [sales, summary, acct] = await Promise.all([
+  const [sales, summary, acct, coll] = await Promise.all([
     listSales(actor, filters),
     merchantSummary(pool(), actor.merchantId, { from: sp.desde, to: sp.hasta }),
     getProviderAccount(pool(), actor.merchantId),
+    collectionsSummary(pool(), actor.merchantId),
   ]);
   const tz = actor.timezone;
   const qs = new URLSearchParams(Object.entries({ desde: sp.desde, hasta: sp.hasta }).filter(([, v]) => v) as [string, string][]).toString();
@@ -32,6 +33,33 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           + Nueva venta
         </Link>
       </div>
+
+      {(coll.activeLayaways > 0 || coll.overdue > 0) && (
+        <section className="card" aria-label="Cobranza de apartados" data-testid="collections">
+          <h2 style={{ marginTop: 0 }}>Cobranza de apartados</h2>
+          <dl className="kv">
+            <dt>Apartados con saldo</dt>
+            <dd>
+              {coll.activeLayaways} · {formatMXN(coll.activeBalanceCents)}
+            </dd>
+            <dt>
+              <Link href="/app?estado=due_soon">Vencen en {DUE_SOON_DAYS} días</Link>
+            </dt>
+            <dd data-testid="due-soon">
+              {coll.dueSoon} · {formatMXN(coll.dueSoonBalanceCents)}
+            </dd>
+            <dt>
+              <Link href="/app?estado=overdue">Vencidos con saldo</Link>
+            </dt>
+            <dd data-testid="overdue" style={coll.overdue > 0 ? { color: "var(--bad)" } : undefined}>
+              {coll.overdue} · {formatMXN(coll.overdueBalanceCents)}
+            </dd>
+          </dl>
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            Abre cada venta y usa «Enviar recordatorio» para mandarle al cliente su saldo y el enlace. Para un vencido, amplía la fecha límite y luego recuérdale.
+          </p>
+        </section>
+      )}
 
       <section className="card" aria-label="Resumen">
         <dl className="kv">
@@ -72,6 +100,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <option value="paid">Liquidadas</option>
               <option value="expired">Vencidas</option>
               <option value="cancelled">Canceladas</option>
+              <option value="due_soon">Apartados por vencer ({DUE_SOON_DAYS} días)</option>
+              <option value="overdue">Vencidas con saldo</option>
             </select>
           </div>
           <div style={{ flex: "1 1 140px" }}>
@@ -113,6 +143,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   </div>
                   <div className="small muted">
                     {s.mode === "layaway" ? "Apartado" : "Pago total"} · {formatDateTime(s.created_at, tz)}
+                    {s.due_at && Number(s.balance) > 0 && s.commercial_status !== "cancelled" && <> · vence {formatDate(s.due_at, tz)}</>}
                   </div>
                 </Link>
               </li>

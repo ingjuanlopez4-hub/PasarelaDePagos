@@ -35,9 +35,9 @@ Páginas del simulador (solo con `PAYMENT_PROVIDER=simulator`): pago con tarjeta
 
 ```bash
 npm run typecheck && npm run lint
-npm test              # 61 pruebas: reglas puras + flujos de dinero/concurrencia en la base real pagos_test
+npm test              # 69 pruebas: reglas puras + flujos de dinero/concurrencia en la base real pagos_test
 npm run build
-npm run test:e2e      # 16 recorridos en teléfono emulado (Pixel 7) contra next start + worker (base pagos_e2e)
+npm run test:e2e      # 18 recorridos en teléfono emulado (Pixel 7) contra next start + worker (base pagos_e2e)
 ```
 
 Las pruebas de integración se niegan a correr si `TEST_DATABASE_URL` es igual a `DATABASE_URL`.

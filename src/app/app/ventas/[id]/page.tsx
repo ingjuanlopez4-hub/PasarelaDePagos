@@ -8,6 +8,7 @@ import { formatMXN, formatPercent } from "@/lib/money";
 import { formatDateTime, formatDate } from "@/lib/time";
 import { getSale, loadFinancials, activeLink, windowFor } from "@/domain/sales";
 import { fundsDestination, movementBreakdown } from "@/domain/refunds";
+import { reminderText } from "@/domain/reminders";
 import { commercialLabel, collectionLabel, attemptLabel, methodLabel, kindLabel, incidentLabel, pillClass } from "@/lib/labels";
 import { ActionForm, CopyButton } from "../../../ui";
 import { adjustSaleAction, cancelSaleAction, refundAction, retainFundsAction, revokeLinkAction } from "../../../actions";
@@ -41,6 +42,8 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
   const waText = url
     ? `Hola, te comparto el enlace de pago de ${s.merchant_name} por "${s.concept}" (${formatMXN(fin.currentTotalCents)}${s.mode === "layaway" ? `, anticipo ${formatMXN(s.deposit_cents!)}` : ""}): ${url}`
     : "";
+  // Sin enlace activo o sin pagos admitidos (liquidada, vencida, cancelada, pausada) no hay recordatorio.
+  const reminder = url ? reminderText({ merchantName: s.merchant_name, concept: s.concept, mode: s.mode, fin, window: w, dueAt: s.due_at, timezone: tz, url }) : null;
   const payments = movements.filter((m) => m.kind === "payment");
   const breakdowns = Object.fromEntries(await Promise.all(payments.map(async (m) => [m.id, await movementBreakdown(pool(), m.id)] as const)));
   const dest = s.commercial_status === "cancelled" ? await fundsDestination(pool(), s.id) : null;
@@ -107,6 +110,11 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
                 Enviar por WhatsApp
               </a>
               <CopyButton text={url} label="Copiar enlace" />
+              {reminder && (
+                <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(reminder)}`} target="_blank" rel="noreferrer" data-testid="reminder">
+                  Enviar recordatorio
+                </a>
+              )}
               <a className="btn" href={url} target="_blank" rel="noreferrer">
                 Ver como cliente
               </a>

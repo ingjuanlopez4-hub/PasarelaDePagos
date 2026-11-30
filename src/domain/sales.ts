@@ -231,33 +231,75 @@ export function windowFor(s: SaleRow, fin: Financials): PaymentWindow {
 }
 
 export interface SaleFilters {
-  status?: string; // open|expired|cancelled|paid|partial|none
+  status?: string; // open|expired|cancelled|paid|partial|none|due_soon|overdue
   q?: string;
-  from?: string;
+  from?: string; // AAAA-MM-DD en la zona del comercio
   to?: string;
+  limit?: number;
 }
 
+/** Días hacia adelante que cuentan como «por vencer». */
+export const DUE_SOON_DAYS = 7;
+
+/**
+ * Filtro de estado en SQL (antes se filtraba en memoria después del LIMIT y se perdían filas).
+ * Las fechas se interpretan como días locales del comercio.
+ */
+const STATUS_SQL: Record<string, string> = {
+  open: "s.commercial_status='open'",
+  expired: "s.commercial_status='expired'",
+  cancelled: "s.commercial_status='cancelled'",
+  paid: "b.balance_cents<=0",
+  partial: "b.balance_cents>0 AND b.collected_cents>0",
+  none: "b.balance_cents>0 AND b.collected_cents=0",
+  due_soon: `s.commercial_status='open' AND b.balance_cents>0 AND t.due_at IS NOT NULL AND t.due_at < now() + interval '${DUE_SOON_DAYS} days'`,
+  overdue: "s.commercial_status='expired' AND b.balance_cents>0",
+};
+
 export async function listSales(actor: Actor, f: SaleFilters = {}, db: Db = pool()) {
-  const rows = await q<any>(
+  const statusSql = f.status && STATUS_SQL[f.status] ? STATUS_SQL[f.status] : "TRUE";
+  const dateOk = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
+  const limit = Math.min(Math.max(f.limit ?? 500, 1), 500);
+  return q<any>(
     db,
-    `SELECT s.id, s.folio, s.concept, s.mode, s.commercial_status, s.created_at, s.original_total_cents,
+    `SELECT s.id, s.folio, s.concept, s.mode, s.commercial_status, s.created_at, s.original_total_cents, t.due_at,
             b.current_total_cents::bigint total, b.collected_cents::bigint collected, b.balance_cents::bigint balance,
             b.in_verification_cents::bigint in_verification,
             EXISTS (SELECT 1 FROM incidents i WHERE i.sale_id=s.id AND i.status='open') has_incident
-       FROM sales s JOIN sale_balances b ON b.sale_id=s.id
+       FROM sales s JOIN sale_balances b ON b.sale_id=s.id JOIN merchants me ON me.id=s.merchant_id
+       LEFT JOIN layaway_terms t ON t.sale_id=s.id
       WHERE s.merchant_id=$1
         AND ($2::text IS NULL OR s.concept ILIKE '%'||$2||'%' OR s.folio::text=$2)
-        AND ($3::date IS NULL OR s.created_at >= $3::date)
-        AND ($4::date IS NULL OR s.created_at < $4::date + 1)
-      ORDER BY s.created_at DESC LIMIT 500`,
-    [actor.merchantId, f.q || null, f.from || null, f.to || null],
+        AND ($3::date IS NULL OR s.created_at >= ($3::date::timestamp AT TIME ZONE me.timezone))
+        AND ($4::date IS NULL OR s.created_at < (($4::date + 1)::timestamp AT TIME ZONE me.timezone))
+        AND ${statusSql}
+      ORDER BY ${f.status === "due_soon" ? "t.due_at ASC," : ""} s.created_at DESC LIMIT $5`,
+    [actor.merchantId, f.q || null, dateOk(f.from), dateOk(f.to), limit],
   );
-  return rows.filter((r) => {
-    if (!f.status) return true;
-    if (["open", "expired", "cancelled"].includes(f.status)) return r.commercial_status === f.status;
-    const cs = r.balance <= 0 ? "paid" : r.collected > 0 ? "partial" : "none";
-    return cs === f.status;
-  });
+}
+
+/** Tablero de cobranza de apartados: cuánto falta, qué vence pronto y qué venció con saldo. */
+export async function collectionsSummary(db: Db, merchantId: string) {
+  const r = await one<any>(
+    db,
+    `SELECT count(*) FILTER (WHERE s.commercial_status='open' AND s.mode='layaway' AND b.balance_cents>0 AND b.collected_cents>0)::int active_layaways,
+            COALESCE(SUM(b.balance_cents) FILTER (WHERE s.commercial_status='open' AND s.mode='layaway' AND b.balance_cents>0 AND b.collected_cents>0),0)::bigint active_balance,
+            count(*) FILTER (WHERE ${STATUS_SQL.due_soon})::int due_soon,
+            COALESCE(SUM(b.balance_cents) FILTER (WHERE ${STATUS_SQL.due_soon}),0)::bigint due_soon_balance,
+            count(*) FILTER (WHERE ${STATUS_SQL.overdue})::int overdue,
+            COALESCE(SUM(b.balance_cents) FILTER (WHERE ${STATUS_SQL.overdue}),0)::bigint overdue_balance
+       FROM sales s JOIN sale_balances b ON b.sale_id=s.id LEFT JOIN layaway_terms t ON t.sale_id=s.id
+      WHERE s.merchant_id=$1`,
+    [merchantId],
+  );
+  return {
+    activeLayaways: r.active_layaways as number,
+    activeBalanceCents: r.active_balance as number,
+    dueSoon: r.due_soon as number,
+    dueSoonBalanceCents: r.due_soon_balance as number,
+    overdue: r.overdue as number,
+    overdueBalanceCents: r.overdue_balance as number,
+  };
 }
 
 export async function activeLink(db: Db, saleId: string) {

@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { env } from "@/lib/env";
 import { pool, one, q } from "@/lib/db";
 import type {
@@ -96,9 +96,14 @@ function feeFor(method: "card" | "spei", amount: number) {
   return base + Math.round(base * 0.16);
 }
 
-function clabeFor(customerId: string) {
-  const digits = [...customerId].map((c) => c.charCodeAt(0) % 10).join("");
-  const body = ("646180" + digits).slice(0, 17).padEnd(17, "0");
+/**
+ * CLABE de 18 dígitos: banco/plaza 646180 + 11 dígitos derivados del hash del id completo + verificador.
+ * (Antes se usaban los primeros caracteres del id, casi todos constantes: solo variaban 3 dígitos y se repetían.)
+ */
+export function clabeFor(customerId: string) {
+  const h = createHash("sha256").update(customerId).digest();
+  const digits = (h.readBigUInt64BE(0) % 100_000_000_000n).toString().padStart(11, "0");
+  const body = "646180" + digits;
   // Dígito verificador CLABE
   const w = [3, 7, 1];
   const sum = [...body].reduce((acc, d, i) => acc + ((Number(d) * w[i % 3]!) % 10), 0);
@@ -145,7 +150,9 @@ export class SimulatorProvider implements PaymentProvider {
 
   async createCustomer(accountId: string, c: { saleId: string; name: string }, idemKey: string) {
     const cu = await idempotent(idemKey, async () => {
-      const cid = id("cus");
+      // Como el emisor real, una CLABE nunca se asigna a dos clientes.
+      let cid = id("cus");
+      while (await this.findCustomerByClabe(clabeFor(cid))) cid = id("cus");
       const o = { id: cid, object: "customer", account: accountId, name: c.name, metadata: { sale_id: c.saleId }, clabe: clabeFor(cid), cash_balance: 0, cash_txs: [] as Obj[] };
       await put(o);
       return o;
@@ -452,8 +459,10 @@ export class SimulatorProvider implements PaymentProvider {
 
   /** Busca un cliente por CLABE (panel bancario del simulador). */
   async findCustomerByClabe(clabe: string) {
-    const r = await one<{ data: Obj }>(pool(), "SELECT data FROM sim.objects WHERE type='customer' AND data->>'clabe'=$1", [clabe]);
-    return r?.data;
+    const r = await q<{ data: Obj }>(pool(), "SELECT data FROM sim.objects WHERE type='customer' AND data->>'clabe'=$1 LIMIT 2", [clabe]);
+    // Nunca abonar a un cliente elegido al azar: una CLABE repetida (datos previos a la corrección) se rechaza.
+    if (r.length > 1) throw new Error("CLABE ambigua: el banco rechaza la transferencia");
+    return r[0]?.data;
   }
 
   async getSession(sessionId: string) {

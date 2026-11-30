@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-11-30 (UTC, incremento «enlaces de acceso») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-11-30 (UTC, incremento «cobranza de apartados») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -19,6 +19,7 @@
 | 8 | Operación del negocio | Cerrado (local) | Devolución repetida = 1 operación; reducción de precio; cancelación con destino de fondos; CSV cuadra |
 | 2+ | Control de acceso (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access.test.ts`) + 3 E2E (`tests/e2e/access.spec.ts`) en local y staging HTTPS |
 | 2++ | Enlaces de acceso: invitación y restablecimiento (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access-links.test.ts`) + 2 E2E nuevos y 1 adaptado; staging 16/16 dos veces |
+| 8+ | Cobranza de apartados (incremento posterior) | Cerrado (local y staging) | `collections.test.ts` (6) + `simulator.test.ts` (2) + 2 E2E; staging 18/18 tres veces |
 | 9 | Piloto y salida | Cerrado en entorno de pruebas · **cobros reales NO autorizados** | Staging HTTPS (Docker+Caddy), 11/11 E2E móviles con 2 comercios, ensayo worker caído, respaldo→restauración aislada→COINCIDEN, invariantes 0 |
 
 «Cerrado (local)» = verificado con base real de pruebas y simulador. **Una simulación demuestra lógica local; el cierre de integración exige evidencia del proveedor** (pendiente de M0).
@@ -52,6 +53,22 @@
 | Incidencias registradas en staging | consulta a `incidents` | 1 abierta: excedente SPEI $250.00 (creado a propósito por el E2E «Portón», con referencia `PORTON-EXTRA`) |
 | Guía de caja y pausa de enlaces | `docs/GUIA_CAJA.md`, `docs/OPERACION.md` | Pausa verificada por E2E «pausar enlaces bloquea cobros y se reanuda» |
 | Autorización para cobros reales | — | **Pendiente del titular.** No se activó nada. |
+
+## Incremento posterior · Cobranza de apartados (2026-11-30 UTC)
+
+| Comportamiento | Evidencia |
+|---|---|
+| Tarjeta «Cobranza de apartados»: apartados con saldo, por vencer (7 días) y vencidos con saldo; aislada por comercio | `collections.test.ts` › resumen exacto + E2E «un apartado que vence en 5 días…» |
+| Filtros nuevos «Apartados por vencer» (ordenado por fecha límite) y «Vencidas con saldo»; fecha límite visible en la lista | `collections.test.ts` + E2E |
+| Recordatorio por WhatsApp con abonado, saldo, mínimo exacto de la caja (misma `paymentWindow` que valida el servidor), última cuota, fecha límite local y enlace; no se ofrece si la venta está liquidada, vencida, cancelada o en pausa | 4 pruebas puras + 2 E2E |
+
+**Defectos encontrados y corregidos en este incremento:**
+1. **Filtro por fechas del panel en UTC** (`listSales` comparaba `created_at >= 'AAAA-MM-DD'::date` en la zona de la sesión): una venta de las 23:00 del 29 en CDMX aparecía el 30. Ahora usa el día local del comercio, como ya lo hacía la exportación.
+2. **Filtro por estado en memoria tras `LIMIT 500`**: con más de 500 ventas se perdían filas que sí cumplían el filtro. Ahora es SQL.
+3. **CLABE del simulador repetida**: se derivaba de los primeros caracteres del id (`cus_sim_…`, constantes) y solo variaban 3 dígitos: 2,000 clientes → 861 CLABEs. En staging la transferencia del E2E «SPEI excedente» se abonó a otra venta (la 16) y el E2E falló de forma intermitente. Ahora: 11 dígitos de sha256 del id, verificación de unicidad al crear, y el banco simulado **rechaza** una CLABE ambigua en vez de elegir una. No afecta a Stripe (emite CLABEs únicas), pero el simulador fabricaba fallos falsos.
+   - La app manejó correctamente el abono mal dirigido: quedó como incidencia «excedente» de $1,500.00 en la venta 16, sin aplicarse ni perderse. Restos de datos de prueba en staging: venta 29 con intento SPEI pendiente y esa incidencia abierta.
+
+Verificación: typecheck y lint limpios · `npm test` **69 passed** · build ok · E2E local **18 passed** · staging HTTPS **18 passed** ×3 · `ops.spec.ts` **1 passed** · invariantes **0** · `/api/health` `ok`.
 
 ## Incremento posterior · Enlaces de acceso (2026-11-30 UTC)
 
@@ -125,7 +142,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 - **Porcentaje del anticipo** redondeado una sola vez (medio hacia arriba) y mostrado antes de crear la venta.
 - **Devoluciones** consumen primero excedente no aplicado y luego lo aplicado; con «reducir precio» generan el ajuste comercial correspondiente.
 - **Disputa perdida** revierte lo aplicado (saldo vuelve a exigirse); ganada se cierra sin efecto.
-- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`. Enlaces de acceso: tag `enlaces-acceso`.
+- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`. Enlaces de acceso: tag `enlaces-acceso`. Cobranza: tag `cobranza`.
 
 ## Defectos encontrados y corregidos (con prueba que los detecta)
 
@@ -134,6 +151,9 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 | Saldo posterior del comprobante ignoraba su propio abono ($4,800 en vez de $3,600) | E2E aceptación | Corte por `Date` de JS (pierde microsegundos) | `flows.test.ts` › escenario base (saldos posteriores 3,600/2,600/0) + E2E |
 | Venta de otro comercio respondía 500 en vez de 404 | E2E permisos | La página no traducía `not_found` | E2E «otro comercio no ve ventas ajenas» |
 | Tras un error de validación se borraba lo capturado | E2E validación | React 19 reinicia formularios tras la acción | E2E «validación: anticipo inválido…» |
+| Panel filtraba fechas en UTC | Revisión de código | `::date` sin zona del comercio | `collections.test.ts` › «día local del comercio» |
+| Filtro por estado perdía filas tras `LIMIT 500` | Revisión de código | Filtro en memoria después del límite | `collections.test.ts` › «el LIMIT ya no oculta ventas» |
+| CLABE del simulador repetida → transferencia a otra venta | E2E «SPEI excedente» intermitente en staging | 3 dígitos variables en la CLABE | `simulator.test.ts` (2,000 CLABEs distintas; CLABE ambigua se rechaza) |
 | E2E de devolución y de excedente SPEI fallaban al repetirse sobre staging con datos previos | 2.ª corrida de E2E en staging | Conceptos fijos («Puerta con bisagras», «Portón») colisionaban con ventas de corridas anteriores | Conceptos únicos por corrida; staging verde 2 veces seguidas |
 | Aviso duplicado «saldo no cambió» tras rechazo | E2E dos pestañas | Dos condiciones solapadas | E2E «dos pestañas…» |
 | `payment_method_types` no existe en SDK v23 | `tsc` | API `2026-11-18` usa `allowed_payment_method_types` | typecheck en CI |
