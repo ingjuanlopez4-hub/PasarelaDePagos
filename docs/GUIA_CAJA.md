@@ -26,6 +26,11 @@ Solo cuando la pasarela lo confirma: aparece en **Historial de movimientos** con
 | El cliente desiste | Propietario → **Cancelar venta**. Si hubo dinero, define su destino: devolver o retener con motivo. |
 | Venció la fecha límite | El enlace deja de aceptar pagos; lo cobrado se conserva. El propietario puede ampliar la fecha (ajuste) para reabrirla. |
 
+## Cobranza de apartados
+- En **Ventas**, la tarjeta «Cobranza de apartados» muestra cuántos apartados tienen saldo, cuáles **vencen en 7 días** y cuáles **vencieron con saldo**. Toca cualquiera para ver la lista.
+- En la venta, **Enviar recordatorio** abre WhatsApp con un mensaje listo: lo abonado, lo que falta, desde cuánto puede abonar, la fecha límite y el enlace. Elige el contacto del cliente y envíalo.
+- Si ya venció y quieres darle más tiempo: el propietario hace un **ajuste** con la nueva fecha límite (y motivo). La venta se reabre y ya puedes enviarle el recordatorio.
+
 ## Roles
 - **Vendedor:** crea ventas, comparte enlaces, consulta cobros de su negocio.
 - **Propietario:** además vincula la cuenta de cobro, hace devoluciones, ajustes, cancelaciones, exporta movimientos y puede **pausar cobros**.
