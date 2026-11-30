@@ -1,0 +1,37 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pagos
+          POSTGRES_PASSWORD: pagos_dev_only
+          POSTGRES_DB: pagos
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pagos" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://pagos:pagos_dev_only@localhost:55432/pagos
+      TEST_DATABASE_URL: postgres://pagos:pagos_dev_only@localhost:55432/pagos_test
+      APP_URL: http://localhost:3000
+      PAYMENT_PROVIDER: simulator
+      SIMULATOR_WEBHOOK_SECRET: whsec_simulator_ci_only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: PGPASSWORD=pagos_dev_only psql -h localhost -p 55432 -U pagos -d pagos -c "CREATE DATABASE pagos_test"
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run db:migrate && npm run db:seed
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
