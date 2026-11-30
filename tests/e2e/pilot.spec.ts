@@ -210,7 +210,9 @@ test.describe("Comercios y permisos", () => {
 test.describe("Operación del negocio", () => {
   test("devolución parcial con reducción de precio y exportación cuadrada", async ({ page, browser }) => {
     await loginAs(page, "dueno@roble.test");
-    const { link, saleUrl } = await createSale(page, { concept: "Puerta con bisagras", total: "4800" });
+    // Concepto único: el recorrido se puede repetir sobre un entorno de pruebas con datos previos.
+    const concept = `Puerta con bisagras ${Date.now().toString(36)}`;
+    const { link, saleUrl } = await createSale(page, { concept, total: "4800" });
     const c = await customerPage(browser, link);
     await choose(c, "Tarjeta de débito");
     await c.getByTestId("pay-button").click();
@@ -234,7 +236,7 @@ test.describe("Operación del negocio", () => {
     const rows = csv.replace(/^﻿/, "").trim().split("\n");
     const header = rows[0]!.split(",");
     const idx = (k: string) => header.indexOf(k);
-    const mine = rows.slice(1).map((r) => r.split(",")).filter((r) => r[idx("concepto")] === "Puerta con bisagras");
+    const mine = rows.slice(1).map((r) => r.split(",")).filter((r) => r[idx("concepto")] === concept);
     expect(mine.map((r) => [r[idx("tipo")], r[idx("bruto")]])).toEqual([
       ["payment", "4800.00"],
       ["refund", "-200.00"],
@@ -260,7 +262,8 @@ test.describe("Operación del negocio", () => {
 
   test("SPEI excedente queda en la bandeja de incidencias con trazabilidad", async ({ page, browser }) => {
     await loginAs(page, "duena@forja.test");
-    const { link } = await createSale(page, { concept: "Portón", total: "1000" });
+    const concept = `Portón ${Date.now().toString(36)}`;
+    const { link } = await createSale(page, { concept, total: "1000" });
     const c = await customerPage(browser, link);
     await choose(c, "Transferencia SPEI");
     await c.getByTestId("pay-button").click();
@@ -268,7 +271,7 @@ test.describe("Operación del negocio", () => {
     await speiTransfer(browser, clabe, "1250", "PORTON-EXTRA");
     await expect(c.getByTestId("pending")).toHaveText(money("$0.00"), { timeout: 30_000 });
     await page.goto("/app/incidencias");
-    const inc = page.getByTestId("incident").filter({ hasText: "Portón" });
+    const inc = page.getByTestId("incident").filter({ hasText: concept });
     await expect(inc).toContainText("Excedente");
     await expect(inc).toContainText(money("$250.00"));
     await expect(inc).toContainText("PORTON-EXTRA");

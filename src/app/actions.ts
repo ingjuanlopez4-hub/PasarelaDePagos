@@ -5,8 +5,8 @@ import { pool } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { MoneyError, parsePesos, parsePercent } from "@/lib/money";
 import { requireActor, setSessionCookie, clearSessionCookie } from "@/lib/session";
-import { cookies } from "next/headers";
-import { login, logout, registerMerchant, addMember } from "@/domain/auth";
+import { cookies, headers } from "next/headers";
+import { login, logout, registerMerchant, addMember, setMemberDisabled, changePassword } from "@/domain/auth";
 import { createSale, updateSale, adjustSale, revokeLink, setLinksPaused, type SaleInput } from "@/domain/sales";
 import { startOnboarding, syncAccount, getProviderAccount } from "@/domain/accounts";
 import { requestRefund, cancelSale, retainCancelledFunds, resolveIncident, applyCustomerBalance } from "@/domain/refunds";
@@ -27,9 +27,20 @@ async function run(fn: () => Promise<ActionState | void>): Promise<ActionState> 
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
+/**
+ * IP del cliente para el límite de intentos. Detrás del proxy (Caddy) se toma la última entrada de
+ * X-Forwarded-For, que agrega el propio proxy; las entradas previas las controla el cliente.
+ */
+async function clientIp(): Promise<string | null> {
+  const h = await headers();
+  const xff = h.get("x-forwarded-for");
+  if (xff) return xff.split(",").map((x) => x.trim()).filter(Boolean).pop() ?? null;
+  return h.get("x-real-ip");
+}
+
 export async function loginAction(_: ActionState, f: FormData): Promise<ActionState> {
   const r = await run(async () => {
-    const token = await login(pool(), str(f, "email"), String(f.get("password") ?? ""));
+    const token = await login(pool(), str(f, "email"), String(f.get("password") ?? ""), await clientIp());
     await setSessionCookie(token);
   });
   if (r?.error) return r;
@@ -39,7 +50,7 @@ export async function loginAction(_: ActionState, f: FormData): Promise<ActionSt
 export async function registerAction(_: ActionState, f: FormData): Promise<ActionState> {
   const r = await run(async () => {
     await registerMerchant({ merchantName: str(f, "merchantName"), name: str(f, "name"), email: str(f, "email"), password: String(f.get("password") ?? "") });
-    await setSessionCookie(await login(pool(), str(f, "email"), String(f.get("password") ?? "")));
+    await setSessionCookie(await login(pool(), str(f, "email"), String(f.get("password") ?? ""), await clientIp()));
   });
   if (r?.error) return r;
   redirect("/app/cuenta");
@@ -185,5 +196,24 @@ export async function applyBalanceAction(_: ActionState, f: FormData): Promise<A
     const r = await applyCustomerBalance(await requireActor(), str(f, "saleId"));
     revalidatePath("/app/incidencias");
     return { ok: r.applied ? `Se aplicaron ${(r.applied / 100).toFixed(2)} MXN a la venta` : "Solicitud enviada a la pasarela; se reflejará al confirmarse" };
+  });
+}
+
+export async function setMemberDisabledAction(_: ActionState, f: FormData): Promise<ActionState> {
+  return run(async () => {
+    const disabled = str(f, "disabled") === "1";
+    await setMemberDisabled(await requireActor(), str(f, "userId"), disabled);
+    revalidatePath("/app/cuenta");
+    return { ok: disabled ? "Acceso dado de baja; sus sesiones se cerraron" : "Acceso reactivado" };
+  });
+}
+
+export async function changePasswordAction(_: ActionState, f: FormData): Promise<ActionState> {
+  return run(async () => {
+    const next = String(f.get("next") ?? "");
+    if (next !== String(f.get("confirm") ?? "")) throw new AppError("mismatch", "La confirmación no coincide con la nueva contraseña");
+    const token = (await cookies()).get("sid")?.value ?? "";
+    await changePassword(await requireActor(), token, String(f.get("current") ?? ""), next);
+    return { ok: "Contraseña actualizada. Se cerraron tus otras sesiones." };
   });
 }

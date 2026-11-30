@@ -1,6 +1,7 @@
 import { q, one, pool, type Db } from "@/lib/db";
 import { localDate, formatDateTime } from "@/lib/time";
 import type { Actor } from "./auth";
+import { forbidden } from "@/lib/errors";
 
 export interface MovementFilters {
   from?: string;
@@ -83,4 +84,35 @@ export async function merchantSummary(db: Db, merchantId: string, f: MovementFil
     [merchantId],
   );
   return { grossCents: gross, feeCents: fees, refundCents: refunds, netCents: gross - refunds - fees, pendingFees, receivableCents: Number(bal.receivable), verifyingCents: Number(bal.verifying), count: rows.length };
+}
+
+export interface AuditFilters {
+  actor?: "user" | "system" | "provider" | "customer";
+  /** Paginación por cursor: id de la última fila vista. */
+  beforeId?: number;
+  limit?: number;
+}
+
+/** Bitácora del comercio (solo propietario), más reciente primero, con la venta relacionada cuando existe. */
+export async function merchantAuditLog(actor: Actor, f: AuditFilters = {}, db: Db = pool()) {
+  if (actor.role !== "owner") throw forbidden();
+  const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+  const rows = await q<any>(
+    db,
+    `SELECT a.id, a.actor, a.action, a.entity, a.entity_id, a.data, a.at, u.name actor_name,
+            s.id sale_id, s.folio, s.concept
+       FROM audit_log a
+       LEFT JOIN users u ON u.id=a.actor_user_id
+       LEFT JOIN payment_attempts pa ON a.entity='attempt' AND pa.id::text=a.entity_id AND pa.merchant_id=a.merchant_id
+       LEFT JOIN refunds r ON a.entity='refund' AND r.id::text=a.entity_id AND r.merchant_id=a.merchant_id
+       LEFT JOIN sales s ON s.merchant_id=a.merchant_id
+            AND s.id::text = CASE a.entity WHEN 'sale' THEN a.entity_id WHEN 'attempt' THEN pa.sale_id::text WHEN 'refund' THEN r.sale_id::text END
+      WHERE a.merchant_id=$1
+        AND ($2::text IS NULL OR a.actor=$2)
+        AND ($3::bigint IS NULL OR a.id < $3)
+      ORDER BY a.id DESC
+      LIMIT $4`,
+    [actor.merchantId, f.actor ?? null, f.beforeId ?? null, limit + 1],
+  );
+  return { rows: rows.slice(0, limit), nextBeforeId: rows.length > limit ? Number(rows[limit - 1].id) : null };
 }

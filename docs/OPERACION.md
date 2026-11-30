@@ -9,6 +9,13 @@
 4. Pausa global de la plataforma (operador): `UPDATE merchants SET links_paused = true;` y registrar en bitácora; o detener el contenedor `app` (el worker sigue registrando eventos ya persistidos).
 5. Reanudar: **Reanudar cobros**. Verificar `/api/health` = `ok`.
 
+## Accesos del equipo
+- **Baja de un integrante** (deja el negocio, pierde su teléfono o se sospecha mal uso): Propietario → **Cuenta** → Equipo → **Dar de baja a …**. Efecto inmediato: se cierran todas sus sesiones y no puede volver a entrar. Sus ventas, movimientos y entradas de bitácora se conservan. **Reactivar** devuelve el acceso.
+- Nadie se da de baja a sí mismo y el comercio siempre conserva al menos un propietario activo.
+- **Cambio de contraseña**: cada usuario en **Cuenta** → Mi contraseña; cierra sus sesiones en otros dispositivos. Si un usuario olvidó la suya, el propietario lo da de baja y lo vuelve a agregar con otro correo (en el piloto no hay recuperación por correo).
+- **Bloqueo por intentos**: 5 contraseñas incorrectas para un correo, o 30 desde una misma IP, bloquean el acceso durante 15 minutos. Desbloqueo manual (operador): `DELETE FROM login_failures WHERE key = 'email:<correo>';`.
+- **Bitácora** (solo propietario): quién hizo qué y cuándo (ventas, ajustes, cobros, devoluciones, accesos), filtrable por usuario, cliente, pasarela o sistema.
+
 ## Monitoreo
 - `GET /api/health` (sin datos personales): `events_pending`, `events_stuck` (>5 min sin procesar), `jobs_failing` (≥5 intentos), `attempts_active`, `incidents_open`, `last_reconcile`. HTTP 503 = degradado.
 - Revisar diariamente **Incidencias** de cada comercio.

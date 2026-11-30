@@ -13,6 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </Link>
           <Link href="/app/ventas/nueva">Nueva venta</Link>
           <Link href="/app/incidencias">Incidencias</Link>
+          {actor.role === "owner" && <Link href="/app/bitacora">Bitácora</Link>}
           <Link href="/app/cuenta">Cuenta</Link>
           <form action={logoutAction} style={{ marginLeft: "auto" }}>
             <button type="submit" style={{ minHeight: 36, padding: "6px 12px" }}>

@@ -6,7 +6,7 @@ import { getProviderAccount, syncAccount } from "@/domain/accounts";
 import { listMembers } from "@/domain/auth";
 import { accountLabel, pillClass } from "@/lib/labels";
 import { ActionForm } from "../../ui";
-import { onboardingAction, refreshAccountAction, addMemberAction, pauseLinksAction } from "../../actions";
+import { onboardingAction, refreshAccountAction, addMemberAction, pauseLinksAction, setMemberDisabledAction, changePasswordAction } from "../../actions";
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requireActor();
@@ -81,8 +81,25 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <h2 style={{ marginTop: 0 }}>Equipo</h2>
         <ul className="list">
           {members.map((u: any) => (
-            <li key={u.id}>
+            <li key={u.id} data-testid="member" style={u.disabled_at ? { opacity: 0.6 } : undefined}>
               {u.name} · <span className="muted">{u.email}</span> · <span className="pill">{u.role === "owner" ? "Propietario" : "Vendedor"}</span>
+              {u.disabled_at && (
+                <>
+                  {" "}
+                  <span className="pill bad">Dado de baja {formatDateTime(u.disabled_at, actor.timezone)}</span>
+                </>
+              )}
+              {isOwner && u.id !== actor.userId && (
+                <ActionForm
+                  action={setMemberDisabledAction}
+                  submitLabel={u.disabled_at ? `Reactivar a ${u.name}` : `Dar de baja a ${u.name}`}
+                  submitClass={u.disabled_at ? "" : "danger"}
+                  confirm={u.disabled_at ? undefined : `¿Dar de baja a ${u.name}? Perderá el acceso de inmediato; sus ventas y movimientos se conservan.`}
+                >
+                  <input type="hidden" name="userId" value={u.id} />
+                  <input type="hidden" name="disabled" value={u.disabled_at ? "0" : "1"} />
+                </ActionForm>
+              )}
             </li>
           ))}
         </ul>
@@ -104,6 +121,19 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             </ActionForm>
           </details>
         )}
+      </section>
+
+      <section className="card">
+        <h2 style={{ marginTop: 0 }}>Mi contraseña</h2>
+        <p className="small muted">Al cambiarla se cierran tus sesiones en otros dispositivos.</p>
+        <ActionForm action={changePasswordAction} submitLabel="Cambiar contraseña">
+          <label htmlFor="pwcur">Contraseña actual</label>
+          <input id="pwcur" name="current" type="password" autoComplete="current-password" required />
+          <label htmlFor="pwnew">Nueva contraseña (mín. 10)</label>
+          <input id="pwnew" name="next" type="password" autoComplete="new-password" required minLength={10} />
+          <label htmlFor="pwconf">Confirma la nueva contraseña</label>
+          <input id="pwconf" name="confirm" type="password" autoComplete="new-password" required minLength={10} />
+        </ActionForm>
       </section>
     </main>
   );

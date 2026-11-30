@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-11-30 (UTC) · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-11-30 (UTC, incremento «control de acceso») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -17,6 +17,7 @@
 | 6 | Tarjetas | Lógica cerrada · **cierre de integración pendiente de M0** | Débito/crédito, rechazo, 3DS, abandono, navegador cerrado (simulador) |
 | 7 | SPEI y conciliación | Lógica cerrada · **cierre de integración pendiente de M0** | Exacto, inferior, excedente, tardía, evento omitido, 2 ventas mismo monto |
 | 8 | Operación del negocio | Cerrado (local) | Devolución repetida = 1 operación; reducción de precio; cancelación con destino de fondos; CSV cuadra |
+| 2+ | Control de acceso (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access.test.ts`) + 3 E2E (`tests/e2e/access.spec.ts`) en local y staging HTTPS |
 | 9 | Piloto y salida | Cerrado en entorno de pruebas · **cobros reales NO autorizados** | Staging HTTPS (Docker+Caddy), 11/11 E2E móviles con 2 comercios, ensayo worker caído, respaldo→restauración aislada→COINCIDEN, invariantes 0 |
 
 «Cerrado (local)» = verificado con base real de pruebas y simulador. **Una simulación demuestra lógica local; el cierre de integración exige evidencia del proveedor** (pendiente de M0).
@@ -50,6 +51,22 @@
 | Incidencias registradas en staging | consulta a `incidents` | 1 abierta: excedente SPEI $250.00 (creado a propósito por el E2E «Portón», con referencia `PORTON-EXTRA`) |
 | Guía de caja y pausa de enlaces | `docs/GUIA_CAJA.md`, `docs/OPERACION.md` | Pausa verificada por E2E «pausar enlaces bloquea cobros y se reanuda» |
 | Autorización para cobros reales | — | **Pendiente del titular.** No se activó nada. |
+
+## Incremento posterior · Control de acceso (2026-11-30 UTC)
+
+Motivo: con M0 bloqueado por la credencial, se cubrieron huecos de acceso necesarios para un piloto con comercios reales sobre HTTPS público.
+
+| Comportamiento | Evidencia |
+|---|---|
+| Límite de intentos: 5 fallos por correo / 30 por IP en 15 min → 429; no revela si el correo existe; un acceso correcto limpia los fallos | `access.test.ts` (3 casos) + E2E «tras 5 contraseñas incorrectas…» |
+| IP real detrás de Caddy | En staging `login_failures` registró `ip:172.20.0.1` (cliente visto por el proxy), no la IP del contenedor |
+| Baja de integrante: cierra sesiones al instante, impide entrar, conserva ventas; reactivación | `access.test.ts` + E2E móvil «el propietario da de baja a un vendedor…» |
+| Reglas: solo propietario, nadie se da de baja a sí mismo, siempre ≥1 propietario activo (también con dos bajas simultáneas: bloqueo `FOR UPDATE` del comercio), sin alcance a otro comercio | `access.test.ts` (carrera repetida 3×: exactamente una baja se aplica; la otra se rechaza porque quien la pide ya no es propietario activo) |
+| Cambio de contraseña: exige la actual, cierra las otras sesiones y conserva la actual | `access.test.ts` |
+| Bitácora del propietario: aislada por comercio, filtro por origen, liga a la venta, paginación por cursor sin repetir filas; vendedor → 404 | `access.test.ts` + 2 E2E |
+| Migración aditiva `002_access_control.sql` sobre datos existentes | Aplicada en staging sin reinicio de base |
+
+Verificación: `npm run typecheck && npm run lint` limpios · `npm test` **53 passed** · `npm run build` ok · `npx playwright test` **14 passed** (local) · `STAGING_URL=https://localhost:8443 npx playwright test` **14 passed** dos veces seguidas · `OPS=1 … ops.spec.ts` **1 passed** · `invariants.sql` **0 violaciones** · `/api/health` `ok`.
 
 ## Matriz de resultados
 
@@ -91,7 +108,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 - **Porcentaje del anticipo** redondeado una sola vez (medio hacia arriba) y mostrado antes de crear la venta.
 - **Devoluciones** consumen primero excedente no aplicado y luego lo aplicado; con «reducir precio» generan el ajuste comercial correspondiente.
 - **Disputa perdida** revierte lo aplicado (saldo vuelve a exigirse); ganada se cierra sin efecto.
-- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`.
+- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`.
 
 ## Defectos encontrados y corregidos (con prueba que los detecta)
 
@@ -100,6 +117,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 | Saldo posterior del comprobante ignoraba su propio abono ($4,800 en vez de $3,600) | E2E aceptación | Corte por `Date` de JS (pierde microsegundos) | `flows.test.ts` › escenario base (saldos posteriores 3,600/2,600/0) + E2E |
 | Venta de otro comercio respondía 500 en vez de 404 | E2E permisos | La página no traducía `not_found` | E2E «otro comercio no ve ventas ajenas» |
 | Tras un error de validación se borraba lo capturado | E2E validación | React 19 reinicia formularios tras la acción | E2E «validación: anticipo inválido…» |
+| E2E de devolución y de excedente SPEI fallaban al repetirse sobre staging con datos previos | 2.ª corrida de E2E en staging | Conceptos fijos («Puerta con bisagras», «Portón») colisionaban con ventas de corridas anteriores | Conceptos únicos por corrida; staging verde 2 veces seguidas |
 | Aviso duplicado «saldo no cambió» tras rechazo | E2E dos pestañas | Dos condiciones solapadas | E2E «dos pestañas…» |
 | `payment_method_types` no existe en SDK v23 | `tsc` | API `2026-11-18` usa `allowed_payment_method_types` | typecheck en CI |
 
@@ -108,5 +126,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 - M0 bloqueado (credencial). M6/M7 sin evidencia de proveedor.
 - Reserva física de inventario: fuera de alcance (plan).
 - Ingreso multi-comercio por usuario: un usuario pertenece a un comercio en el piloto.
+- Recuperación de contraseña por correo: no existe (requiere proveedor de correo); el propietario da de baja y vuelve a dar de alta.
+- Sin proxy delante (desarrollo), `X-Forwarded-For` lo controla el cliente y el límite por IP se puede eludir; el límite por correo se mantiene. En staging/producción Caddy fija la cabecera.
 - Devolución de saldo SPEI del cliente a su banco: manual (incidencia con nota) hasta validar flujo en sandbox.
 - Prueba en teléfono físico: hecha en Chrome con emulación Pixel 7; falta un recorrido en dispositivo real (requiere a una persona).

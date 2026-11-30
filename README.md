@@ -35,9 +35,9 @@ Páginas del simulador (solo con `PAYMENT_PROVIDER=simulator`): pago con tarjeta
 
 ```bash
 npm run typecheck && npm run lint
-npm test              # 45 pruebas: reglas puras + flujos de dinero/concurrencia en la base real pagos_test
+npm test              # 53 pruebas: reglas puras + flujos de dinero/concurrencia en la base real pagos_test
 npm run build
-npm run test:e2e      # 11 recorridos en teléfono emulado (Pixel 7) contra next start + worker (base pagos_e2e)
+npm run test:e2e      # 14 recorridos en teléfono emulado (Pixel 7) contra next start + worker (base pagos_e2e)
 ```
 
 Las pruebas de integración se niegan a correr si `TEST_DATABASE_URL` es igual a `DATABASE_URL`.
@@ -82,4 +82,6 @@ Automatizado: `npm test -- -t "aceptación"` (incluye confirmación SPEI duplica
 - Webhooks con verificación de firma sobre el cuerpo crudo; persistencia antes del acuse.
 - Enlaces opacos de 192 bits, revocables; `Referrer-Policy: no-referrer` para no filtrar el token.
 - Sesiones con cookie `httpOnly`, contraseñas con scrypt; aislamiento por comercio en cada consulta.
+- Límite de intentos de inicio de sesión (5 por correo, 30 por IP, ventana de 15 min); la IP se toma de la última entrada de `X-Forwarded-For` que agrega el proxy.
+- Baja de integrantes con cierre inmediato de sesiones; cambio de contraseña cierra las demás sesiones; bitácora visible para el propietario.
 - Claves `sk_live_`/`rk_live_` se rechazan salvo `LIVE_PAYMENTS_AUTHORIZED=true` (requiere autorización del titular).
