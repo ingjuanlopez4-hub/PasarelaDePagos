@@ -1,0 +1,64 @@
+# Entorno de PRUEBAS (staging) con HTTPS. Proveedor: simulador (sin dinero real).
+# Uso: docker compose -f deploy/staging/docker-compose.yml --env-file deploy/staging/staging.env up -d --build
+name: pagos-staging
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://pagos:${STAGING_DB_PASSWORD}@db:5432/pagos
+  APP_URL: ${STAGING_APP_URL}
+  PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-simulator}
+  SIMULATOR_WEBHOOK_SECRET: ${SIMULATOR_WEBHOOK_SECRET}
+  SIM_WEBHOOK_URL: http://app:3000/api/webhooks/provider
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  LIVE_PAYMENTS_AUTHORIZED: "false"
+  RECONCILE_EVERY_S: "30"
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pagos
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD}
+      POSTGRES_DB: pagos
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pagos"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    build: { context: ../.., dockerfile: Dockerfile }
+    image: pagos-app:staging
+    command: ["npx", "tsx", "scripts/migrate.ts"]
+    environment: *app-env
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+
+  app:
+    image: pagos-app:staging
+    environment: *app-env
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  worker:
+    image: pagos-app:staging
+    command: ["npx", "tsx", "src/worker/main.ts"]
+    environment: *app-env
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    ports: ["${STAGING_HTTPS_PORT:-8443}:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [app]
+    restart: unless-stopped
+
+volumes:
+  db:
+  caddy:

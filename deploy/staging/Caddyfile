@@ -1,0 +1,8 @@
+# HTTPS con certificado de CA interna de Caddy (pruebas). Para un dominio público, reemplazar
+# "localhost" por el dominio y quitar "tls internal": Caddy obtiene el certificado automáticamente.
+localhost {
+	tls internal
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:3000
+}

@@ -10,3 +10,5 @@ backups/*.sql
 backups/*.dump
 next-env.d.ts
 *.tsbuildinfo
+deploy/staging/staging.env
+backups/drill-*

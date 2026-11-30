@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-11-29 · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-11-30 (UTC) · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -17,7 +17,7 @@
 | 6 | Tarjetas | Lógica cerrada · **cierre de integración pendiente de M0** | Débito/crédito, rechazo, 3DS, abandono, navegador cerrado (simulador) |
 | 7 | SPEI y conciliación | Lógica cerrada · **cierre de integración pendiente de M0** | Exacto, inferior, excedente, tardía, evento omitido, 2 ventas mismo monto |
 | 8 | Operación del negocio | Cerrado (local) | Devolución repetida = 1 operación; reducción de precio; cancelación con destino de fondos; CSV cuadra |
-| 9 | Piloto y salida | En curso | ver sección M9 |
+| 9 | Piloto y salida | Cerrado en entorno de pruebas · **cobros reales NO autorizados** | Staging HTTPS (Docker+Caddy), 11/11 E2E móviles con 2 comercios, ensayo worker caído, respaldo→restauración aislada→COINCIDEN, invariantes 0 |
 
 «Cerrado (local)» = verificado con base real de pruebas y simulador. **Una simulación demuestra lógica local; el cierre de integración exige evidencia del proveedor** (pendiente de M0).
 
@@ -37,6 +37,49 @@
 3. Reembolso de pagos SPEI: Stripe los devuelve al saldo del cliente; el envío al banco del cliente requiere un flujo adicional (la app lo deja como incidencia).
 4. Costos: el simulador usa **tarifas provisionales** (tarjeta 3.6 % + $3 + IVA; SPEI 0.7 % + IVA). Validar contra contrato: titular de cada cobro, comisiones, plazos de depósito, devoluciones, contracargos y límites.
 
+## Módulo 9 · Piloto y salida (evidencia, 2026-11-30 UTC)
+
+| Criterio | Comando | Resultado |
+|---|---|---|
+| Despliegue en pruebas con HTTPS | `docker compose -f deploy/staging/docker-compose.yml --env-file deploy/staging/staging.env up -d --build` | db, migrate, app, worker, proxy Caddy (`tls internal`) en `https://localhost:8443`. `curl -sk /login` → 200; cabeceras `Strict-Transport-Security`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`; HTTP plano al puerto TLS → 400 |
+| Monitoreo de eventos pendientes | `curl -sk https://localhost:8443/api/health` | `{"status":"ok","events_pending":0,"events_stuck":0,"jobs_failing":0,...}` |
+| Recorrido completo desde móvil con dos comercios | `STAGING_URL=https://localhost:8443 npx playwright test` | **11 passed** (Pixel 7 emulado, Chrome): aceptación completa ($1,200 débito → $1,000 SPEI en verificación → $2,600 crédito → 3 comprobantes, saldo 0, 4.º intento cerrado), venta de contado, 2 pestañas, 3DS, revocado, validaciones, aislamiento Roble/Forja, alta pendiente/restringida/habilitada, devolución + CSV, pausa, excedente SPEI |
+| Ensayo de conciliación con worker caído | `STAGING_URL=… OPS=1 npx playwright test tests/e2e/ops.spec.ts` | **1 passed**: worker detenido, el cliente paga y cierra el navegador (saldo sigue $2,300), worker reiniciado → saldo $0, 1 abono, `events_pending=0` |
+| Restaurar respaldo en entorno aislado y cotejar saldos | `deploy/staging/backup-restore-drill.sh` | dump 79,448 bytes; restaurado en contenedor `--network none`; 20 filas de huella (12 ventas, por cobrar $16,000.00): **COINCIDEN** |
+| Invariantes contables | `psql … -f deploy/staging/invariants.sql` | **0 violaciones** (también como prueba de regresión en `flows.test.ts`) |
+| Incidencias registradas en staging | consulta a `incidents` | 1 abierta: excedente SPEI $250.00 (creado a propósito por el E2E «Portón», con referencia `PORTON-EXTRA`) |
+| Guía de caja y pausa de enlaces | `docs/GUIA_CAJA.md`, `docs/OPERACION.md` | Pausa verificada por E2E «pausar enlaces bloquea cobros y se reanuda» |
+| Autorización para cobros reales | — | **Pendiente del titular.** No se activó nada. |
+
+## Matriz de resultados
+
+| Criterio del plan | Local (base real + simulador) | Proveedor (sandbox Stripe) | Producción |
+|---|---|---|---|
+| M0 cuenta conectada, tarjeta y SPEI MXN, confirmación asíncrona, cuenta receptora | Simulador equivalente ✓ | **Pendiente (sin credencial)** | — |
+| M1 clon limpio → app + base, 2 comercios, build y pruebas | ✓ | n/a | — |
+| M2 cuentas habilitada/pendiente/restringida; aislamiento entre comercios | ✓ (unit + E2E) | Pendiente | — |
+| M3 total, % con fracción de centavo, fijo, anticipo inválido, última cuota menor, vencimiento | ✓ | n/a | — |
+| M4 teléfono, doble toque, 2 pestañas, revocado, pagada, estado tras volver | ✓ (E2E móvil) | Pendiente | — |
+| M5 evento repetido, 2 eventos del mismo pago, orden alterado, reinicio del worker | ✓ | Pendiente | — |
+| M6 débito, crédito, 3DS, rechazo, abandono, navegador cerrado | ✓ (simulador) | **Pendiente** | — |
+| M7 exacto, inferior, excedente, tardío, evento omitido, 2 ventas mismo monto | ✓ (simulador) | **Pendiente** | — |
+| M8 CSV cuadra, devolución repetida = 1, cancelación con destino | ✓ | Pendiente | — |
+| M9 HTTPS, monitoreo, restauración, recorrido con 2 comercios | ✓ (staging local) | — | **No autorizado** |
+| Aceptación del piloto (incl. SPEI duplicado y tarjeta omitida) | ✓ | Pendiente | — |
+
+## Dependencias externas pendientes
+
+1. **Clave de sandbox de Stripe** (`rk_test_…`) y secreto de webhook de Connect → cierra M0 y la integración de M2/M4–M8.
+2. Confirmar en sandbox: `mx_bank_transfer_payments` en cuentas v2 MX con cargos directos; eventos de cuenta v2 (thin) vs `account.updated`; flujo de devolución SPEI al banco del cliente.
+3. Contrato y tarifas reales del proveedor (las del simulador son provisionales).
+4. Dominio público con HTTPS para un piloto con clientes reales (staging actual usa CA interna en `localhost`).
+5. Un recorrido en teléfono físico (hecho en emulación Pixel 7).
+6. **Autorización del titular** para habilitar cobros reales.
+
+## Siguiente acción
+
+Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `npm run stripe:probe -- --account acct_…`, configurar el webhook de Connect y repetir `npm test` + E2E con `PAYMENT_PROVIDER=stripe` sobre el entorno de pruebas. Registrar IDs redactados aquí y cerrar M0/M6/M7.
+
 ## Decisiones
 
 - **Confirmación por consulta autoritativa** (fetch-on-notify): todo evento o retorno dispara `syncAttempt`, que consulta el estado del proveedor y aplica idempotentemente. Es inmune al orden y a duplicados; la conciliación usa la misma función. Una redirección de éxito nunca confirma fondos.
@@ -48,7 +91,7 @@
 - **Porcentaje del anticipo** redondeado una sola vez (medio hacia arriba) y mostrado antes de crear la venta.
 - **Devoluciones** consumen primero excedente no aplicado y luego lo aplicado; con «reducir precio» generan el ajuste comercial correspondiente.
 - **Disputa perdida** revierte lo aplicado (saldo vuelve a exigirse); ganada se cierra sin efecto.
-- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); el punto de recuperación es el commit `módulos 1-8`. Desde M9, un commit por módulo.
+- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`.
 
 ## Defectos encontrados y corregidos (con prueba que los detecta)
 

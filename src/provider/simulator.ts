@@ -462,7 +462,7 @@ export class SimulatorProvider implements PaymentProvider {
 }
 
 /** Entrega de eventos del simulador al webhook (equivale a la red del proveedor). */
-export async function deliverSimOutbox(webhookUrl = `${env.appUrl}/api/webhooks/provider`, limit = 50): Promise<number> {
+export async function deliverSimOutbox(webhookUrl = process.env.SIM_WEBHOOK_URL ?? `${env.appUrl}/api/webhooks/provider`, limit = 50): Promise<number> {
   const rows = await q<{ id: number; event: Obj }>(pool(), "SELECT id, event FROM sim.outbox WHERE NOT delivered AND NOT suppressed ORDER BY id LIMIT $1", [limit]);
   let n = 0;
   for (const r of rows) {

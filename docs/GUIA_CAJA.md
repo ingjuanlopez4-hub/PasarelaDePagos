@@ -1,0 +1,31 @@
+# Guía breve de caja
+
+## Vender
+1. **Nueva venta** → escribe el concepto y el precio.
+2. Elige **Cobro total** o **Apartado**. En apartado define el anticipo (en % o en pesos), el abono mínimo y, si quieres, una fecha límite. Revisa la **simulación** antes de crear.
+3. **Crear venta y enlace** → **Enviar por WhatsApp** (o Copiar enlace).
+
+Antes del primer intento de cobro puedes **Editar venta**. Después, el precio y las condiciones quedan congelados; solo el propietario registra un **ajuste** con motivo.
+
+## Qué ve el cliente
+Tu nombre de negocio, el precio, lo abonado, lo pendiente y el importe que paga hoy. Elige débito, crédito o SPEI. Con SPEI recibe una **CLABE exclusiva de esa venta**.
+
+## Cuándo un pago cuenta
+Solo cuando la pasarela lo confirma: aparece en **Historial de movimientos** con número de comprobante (R-000123).
+- Una captura de pantalla o un comprobante bancario que te mande el cliente **no confirma** el pago.
+- Un SPEI aparece como «En verificación» hasta que la pasarela lo confirma (normalmente minutos).
+
+## Situaciones comunes
+| Situación | Qué hacer |
+|---|---|
+| El cliente perdió el enlace | Abre la venta y vuelve a enviar el mismo enlace. |
+| Enviaste el enlace a la persona equivocada | **Desactivar o regenerar enlace** → Regenerar. El anterior deja de funcionar. |
+| Tarjeta rechazada | El saldo no cambia. El cliente puede reintentar con otra tarjeta o SPEI. |
+| Transfirió de más / de menos / tarde | Aparece en **Incidencias**. El propietario decide: aplicar a la venta o registrar la devolución. |
+| Devolución | Propietario → venta → pago → **Devolver**. Marca «Reducir el precio» si el cliente devolvió producto y ya no debe ese importe. |
+| El cliente desiste | Propietario → **Cancelar venta**. Si hubo dinero, define su destino: devolver o retener con motivo. |
+| Venció la fecha límite | El enlace deja de aceptar pagos; lo cobrado se conserva. El propietario puede ampliar la fecha (ajuste) para reabrirla. |
+
+## Roles
+- **Vendedor:** crea ventas, comparte enlaces, consulta cobros de su negocio.
+- **Propietario:** además vincula la cuenta de cobro, hace devoluciones, ajustes, cancelaciones, exporta movimientos y puede **pausar cobros**.

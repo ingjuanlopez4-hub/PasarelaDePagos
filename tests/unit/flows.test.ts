@@ -488,3 +488,20 @@ describe("Prueba de aceptación del piloto", () => {
     expect((await movementsOf(sale.id)).length).toBe(1);
   });
 });
+
+describe("Invariantes contables tras todos los flujos", () => {
+  it("ninguna consulta de deploy/staging/invariants.sql devuelve filas", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync("deploy/staging/invariants.sql", "utf8")
+      .split("\n")
+      .filter((l) => !l.startsWith("\\") && !l.startsWith("--"))
+      .join("\n");
+    const violations: string[] = [];
+    for (const stmt of sql.split(";").map((x) => x.trim()).filter(Boolean)) {
+      if (stmt.includes("5 minutes")) continue; // depende del reloj, no de la lógica
+      const rows = await q(pool(), stmt);
+      for (const r of rows) violations.push(Object.values(r).join(" "));
+    }
+    expect(violations).toEqual([]);
+  });
+});

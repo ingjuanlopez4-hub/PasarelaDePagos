@@ -1,7 +1,7 @@
 import { expect, devices, type Page, type Browser } from "@playwright/test";
 
 /** Contexto de "teléfono del cliente": Pixel 7, español de México, sin sesión. */
-export const phone = () => ({ ...devices["Pixel 7"], locale: "es-MX", timezoneId: "America/Mexico_City", baseURL: process.env.APP_URL });
+export const phone = () => ({ ...devices["Pixel 7"], locale: "es-MX", timezoneId: "America/Mexico_City", baseURL: process.env.APP_URL, ignoreHTTPSErrors: !!process.env.STAGING_URL });
 
 export const PW = "piloto-pruebas-2026";
 
