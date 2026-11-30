@@ -12,7 +12,10 @@
 ## Accesos del equipo
 - **Baja de un integrante** (deja el negocio, pierde su teléfono o se sospecha mal uso): Propietario → **Cuenta** → Equipo → **Dar de baja a …**. Efecto inmediato: se cierran todas sus sesiones y no puede volver a entrar. Sus ventas, movimientos y entradas de bitácora se conservan. **Reactivar** devuelve el acceso.
 - Nadie se da de baja a sí mismo y el comercio siempre conserva al menos un propietario activo.
-- **Cambio de contraseña**: cada usuario en **Cuenta** → Mi contraseña; cierra sus sesiones en otros dispositivos. Si un usuario olvidó la suya, el propietario lo da de baja y lo vuelve a agregar con otro correo (en el piloto no hay recuperación por correo).
+- **Alta de un integrante**: Propietario → **Cuenta** → Agregar usuario (nombre, correo, rol) → **Enviar por WhatsApp** el enlace de invitación. El integrante define su propia contraseña; nadie más la conoce. La invitación es de un solo uso y vence en 72 h; «Reenviar invitación» emite otra y anula la anterior.
+- **Olvidó su contraseña**: Propietario → Equipo → integrante → **Olvidó su contraseña** → enviar el enlace (un solo uso, 24 h). Al canjearlo se cierran sus sesiones abiertas y se levanta el bloqueo por intentos. Emitir otro anula el anterior; dar de baja también lo anula.
+- **Propietario único que olvidó su contraseña** (operador): verificar la identidad del titular por un canal independiente (llamada al teléfono registrado, identificación) y luego `npx tsx scripts/reset-link.ts <correo>` (en staging: `docker compose … exec app npx tsx scripts/reset-link.ts <correo>`). Entregar el enlace solo al titular. Queda en la bitácora como «Sistema · emitido por el operador».
+- **Cambio de contraseña**: cada usuario en **Cuenta** → Mi contraseña; cierra sus sesiones en otros dispositivos.
 - **Bloqueo por intentos**: 5 contraseñas incorrectas para un correo, o 30 desde una misma IP, bloquean el acceso durante 15 minutos. Desbloqueo manual (operador): `DELETE FROM login_failures WHERE key = 'email:<correo>';`.
 - **Bitácora** (solo propietario): quién hizo qué y cuándo (ventas, ajustes, cobros, devoluciones, accesos), filtrable por usuario, cliente, pasarela o sistema.
 

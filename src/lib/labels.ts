@@ -28,6 +28,9 @@ export const auditActorLabel: Record<string, string> = { user: "Usuario", system
 export const auditActionLabel: Record<string, string> = {
   "merchant.registered": "Alta del comercio",
   "member.added": "Integrante agregado",
+  "member.invited": "Integrante invitado",
+  "access_link.issued": "Enlace de acceso generado",
+  "access_link.redeemed": "Contraseña definida con enlace",
   "member.disabled": "Integrante dado de baja",
   "member.enabled": "Integrante reactivado",
   "user.password_changed": "Cambio de contraseña",

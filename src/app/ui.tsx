@@ -44,6 +44,7 @@ export function ActionForm({
           {state.ok}
         </div>
       )}
+      {typeof state?.data?.shareUrl === "string" && <ShareLink url={state.data.shareUrl} text={String(state.data.shareText ?? "")} />}
       <button type="submit" className={`${submitClass} full`} disabled={pending} style={{ marginTop: 12 }}>
         {pending ? "Procesando…" : submitLabel}
       </button>
@@ -66,5 +67,25 @@ export function CopyButton({ text, label = "Copiar" }: { text: string; label?: s
     >
       {done ? "Copiado ✓" : label}
     </button>
+  );
+}
+
+/** Enlace recién generado para entregar por WhatsApp o copiar. Solo se muestra una vez (no se guarda). */
+export function ShareLink({ url, text }: { url: string; text: string }) {
+  return (
+    <div className="card" style={{ marginTop: 10 }} data-testid="share-link-box">
+      <p className="small" style={{ wordBreak: "break-all", margin: "0 0 8px" }} data-testid="share-link">
+        {url}
+      </p>
+      <div className="row">
+        <a className="btn primary" href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`.trim())}`} target="_blank" rel="noreferrer">
+          Enviar por WhatsApp
+        </a>
+        <CopyButton text={url} label="Copiar enlace" />
+      </div>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>
+        Es de un solo uso y personal: envíalo solo a esa persona. Si se pierde, genera otro (el anterior deja de servir).
+      </p>
+    </div>
   );
 }

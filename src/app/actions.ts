@@ -6,7 +6,7 @@ import { AppError } from "@/lib/errors";
 import { MoneyError, parsePesos, parsePercent } from "@/lib/money";
 import { requireActor, setSessionCookie, clearSessionCookie } from "@/lib/session";
 import { cookies, headers } from "next/headers";
-import { login, logout, registerMerchant, addMember, setMemberDisabled, changePassword } from "@/domain/auth";
+import { login, logout, registerMerchant, inviteMember, issueAccessLink, redeemAccessLink, setMemberDisabled, changePassword } from "@/domain/auth";
 import { createSale, updateSale, adjustSale, revokeLink, setLinksPaused, type SaleInput } from "@/domain/sales";
 import { startOnboarding, syncAccount, getProviderAccount } from "@/domain/accounts";
 import { requestRefund, cancelSale, retainCancelledFunds, resolveIncident, applyCustomerBalance } from "@/domain/refunds";
@@ -168,10 +168,37 @@ export async function refreshAccountAction(): Promise<void> {
 
 export async function addMemberAction(_: ActionState, f: FormData): Promise<ActionState> {
   return run(async () => {
-    await addMember(await requireActor(), { name: str(f, "name"), email: str(f, "email"), password: String(f.get("password") ?? ""), role: str(f, "role") === "owner" ? "owner" : "seller" });
+    const actor = await requireActor();
+    const name = str(f, "name");
+    const r = await inviteMember(actor, { name, email: str(f, "email"), role: str(f, "role") === "owner" ? "owner" : "seller" });
     revalidatePath("/app/cuenta");
-    return { ok: "Usuario agregado" };
+    return {
+      ok: `Listo. Envía a ${name} este enlace para que defina su contraseña (vence en 72 h).`,
+      data: { shareUrl: r.url, shareText: `Hola ${name}, te invito a cobrar con ${actor.merchantName}. Define tu contraseña aquí:` },
+    };
   });
+}
+
+export async function issueAccessLinkAction(_: ActionState, f: FormData): Promise<ActionState> {
+  return run(async () => {
+    const actor = await requireActor();
+    const r = await issueAccessLink(actor, str(f, "userId"));
+    const name = str(f, "name");
+    return {
+      ok: r.purpose === "invite" ? "Nueva invitación generada (vence en 72 h); la anterior dejó de servir." : "Enlace generado (vence en 24 h). Al usarlo se cierran sus sesiones abiertas.",
+      data: { shareUrl: r.url, shareText: `Hola ${name}, define tu nueva contraseña de ${actor.merchantName} aquí:` },
+    };
+  });
+}
+
+export async function redeemAccessLinkAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const r = await run(async () => {
+    const pw = String(f.get("password") ?? "");
+    if (pw !== String(f.get("confirm") ?? "")) throw new AppError("mismatch", "La confirmación no coincide con la contraseña");
+    await setSessionCookie(await redeemAccessLink(str(f, "token"), pw));
+  });
+  if (r?.error) return r;
+  redirect("/app");
 }
 
 export async function pauseLinksAction(_: ActionState, f: FormData): Promise<ActionState> {

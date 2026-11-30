@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-11-30 (UTC, incremento «control de acceso») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-11-30 (UTC, incremento «enlaces de acceso») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -18,6 +18,7 @@
 | 7 | SPEI y conciliación | Lógica cerrada · **cierre de integración pendiente de M0** | Exacto, inferior, excedente, tardía, evento omitido, 2 ventas mismo monto |
 | 8 | Operación del negocio | Cerrado (local) | Devolución repetida = 1 operación; reducción de precio; cancelación con destino de fondos; CSV cuadra |
 | 2+ | Control de acceso (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access.test.ts`) + 3 E2E (`tests/e2e/access.spec.ts`) en local y staging HTTPS |
+| 2++ | Enlaces de acceso: invitación y restablecimiento (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access-links.test.ts`) + 2 E2E nuevos y 1 adaptado; staging 16/16 dos veces |
 | 9 | Piloto y salida | Cerrado en entorno de pruebas · **cobros reales NO autorizados** | Staging HTTPS (Docker+Caddy), 11/11 E2E móviles con 2 comercios, ensayo worker caído, respaldo→restauración aislada→COINCIDEN, invariantes 0 |
 
 «Cerrado (local)» = verificado con base real de pruebas y simulador. **Una simulación demuestra lógica local; el cierre de integración exige evidencia del proveedor** (pendiente de M0).
@@ -51,6 +52,22 @@
 | Incidencias registradas en staging | consulta a `incidents` | 1 abierta: excedente SPEI $250.00 (creado a propósito por el E2E «Portón», con referencia `PORTON-EXTRA`) |
 | Guía de caja y pausa de enlaces | `docs/GUIA_CAJA.md`, `docs/OPERACION.md` | Pausa verificada por E2E «pausar enlaces bloquea cobros y se reanuda» |
 | Autorización para cobros reales | — | **Pendiente del titular.** No se activó nada. |
+
+## Incremento posterior · Enlaces de acceso (2026-11-30 UTC)
+
+Motivo: el propietario escribía la contraseña inicial del vendedor (y la conocía) y no había forma de recuperar una contraseña olvidada. Se resolvió sin servicio de correo, con enlaces de un solo uso que se envían por WhatsApp, igual que los enlaces de pago.
+
+| Comportamiento | Evidencia |
+|---|---|
+| Invitación: el integrante se crea sin contraseña, no puede entrar hasta canjear; el canje define su contraseña e inicia sesión; el enlace no se reusa | `access-links.test.ts` + E2E «el propietario da de baja…» (ahora entra por invitación) |
+| Token de 256 bits; en base solo su sha256 | `access-links.test.ts` (el token en claro no existe en `access_links`) |
+| Restablecimiento: cierra sesiones previas, levanta el bloqueo por intentos, la contraseña anterior deja de servir | `access-links.test.ts` + E2E «olvidó su contraseña…» (teléfono anterior → /login) |
+| Vigencia: invitación 72 h, restablecimiento 24 h; emitir otro anula el anterior; la baja lo anula aunque se reactive | `access-links.test.ts` |
+| Dos canjes simultáneos: solo uno gana (`FOR UPDATE`) y la contraseña vigente es la del ganador | `access-links.test.ts`, repetido 3× |
+| Límites: solo propietario, no para sí mismo, no a otro comercio; token inventado → «Enlace no válido» sin datos | `access-links.test.ts` + E2E |
+| Operador (propietario único): `scripts/reset-link.ts`, bitácora «Sistema · emitido por el operador» | `access-links.test.ts`; script ejecutado en el contenedor de staging (correo inexistente → exit 1) y el enlace emitido se invalidó después |
+
+Verificación: typecheck y lint limpios · `npm test` **61 passed** · build ok · E2E local **16 passed** · staging HTTPS **16 passed** ×2 · `ops.spec.ts` **1 passed** · invariantes **0** · `/api/health` `ok` · migración `003_access_links.sql` aplicada sobre datos existentes.
 
 ## Incremento posterior · Control de acceso (2026-11-30 UTC)
 
@@ -108,7 +125,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 - **Porcentaje del anticipo** redondeado una sola vez (medio hacia arriba) y mostrado antes de crear la venta.
 - **Devoluciones** consumen primero excedente no aplicado y luego lo aplicado; con «reducir precio» generan el ajuste comercial correspondiente.
 - **Disputa perdida** revierte lo aplicado (saldo vuelve a exigirse); ganada se cierra sin efecto.
-- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`.
+- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`. Enlaces de acceso: tag `enlaces-acceso`.
 
 ## Defectos encontrados y corregidos (con prueba que los detecta)
 
@@ -126,7 +143,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 - M0 bloqueado (credencial). M6/M7 sin evidencia de proveedor.
 - Reserva física de inventario: fuera de alcance (plan).
 - Ingreso multi-comercio por usuario: un usuario pertenece a un comercio en el piloto.
-- Recuperación de contraseña por correo: no existe (requiere proveedor de correo); el propietario da de baja y vuelve a dar de alta.
+- Recuperación de contraseña autoservicio por correo: no existe (requiere proveedor de correo). Cubierto por enlaces que emite el propietario y, para propietario único, por el operador tras verificar identidad.
 - Sin proxy delante (desarrollo), `X-Forwarded-For` lo controla el cliente y el límite por IP se puede eludir; el límite por correo se mantiene. En staging/producción Caddy fija la cabecera.
 - Devolución de saldo SPEI del cliente a su banco: manual (incidencia con nota) hasta validar flujo en sandbox.
 - Prueba en teléfono físico: hecha en Chrome con emulación Pixel 7; falta un recorrido en dispositivo real (requiere a una persona).

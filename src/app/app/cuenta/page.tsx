@@ -6,7 +6,7 @@ import { getProviderAccount, syncAccount } from "@/domain/accounts";
 import { listMembers } from "@/domain/auth";
 import { accountLabel, pillClass } from "@/lib/labels";
 import { ActionForm } from "../../ui";
-import { onboardingAction, refreshAccountAction, addMemberAction, pauseLinksAction, setMemberDisabledAction, changePasswordAction } from "../../actions";
+import { onboardingAction, refreshAccountAction, addMemberAction, pauseLinksAction, setMemberDisabledAction, changePasswordAction, issueAccessLinkAction } from "../../actions";
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requireActor();
@@ -89,6 +89,21 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                   <span className="pill bad">Dado de baja {formatDateTime(u.disabled_at, actor.timezone)}</span>
                 </>
               )}
+              {u.invite_pending && !u.disabled_at && (
+                <>
+                  {" "}
+                  <span className="pill warn">Invitación pendiente</span>
+                </>
+              )}
+              {isOwner && u.id !== actor.userId && !u.disabled_at && (
+                <details style={{ marginTop: 6 }}>
+                  <summary className="small">{u.invite_pending ? "Reenviar invitación" : "Olvidó su contraseña"}</summary>
+                  <ActionForm action={issueAccessLinkAction} submitLabel={u.invite_pending ? `Generar nueva invitación para ${u.name}` : `Generar enlace para ${u.name}`} submitClass="">
+                    <input type="hidden" name="userId" value={u.id} />
+                    <input type="hidden" name="name" value={u.name} />
+                  </ActionForm>
+                </details>
+              )}
               {isOwner && u.id !== actor.userId && (
                 <ActionForm
                   action={setMemberDisabledAction}
@@ -106,13 +121,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {isOwner && (
           <details>
             <summary>Agregar usuario</summary>
-            <ActionForm action={addMemberAction} submitLabel="Agregar">
+            <p className="small muted">Recibirás un enlace para enviarle por WhatsApp; con él define su propia contraseña. Nadie más la conoce.</p>
+            <ActionForm action={addMemberAction} submitLabel="Agregar y generar invitación">
               <label htmlFor="mname">Nombre</label>
               <input id="mname" name="name" required />
               <label htmlFor="memail">Correo</label>
               <input id="memail" name="email" type="email" required />
-              <label htmlFor="mpw">Contraseña inicial (mín. 10)</label>
-              <input id="mpw" name="password" type="password" required minLength={10} />
               <label htmlFor="mrole">Rol</label>
               <select id="mrole" name="role" defaultValue="seller">
                 <option value="seller">Vendedor: crea ventas y consulta cobros</option>

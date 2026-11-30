@@ -19,6 +19,8 @@ function detail(action: string, data: any): string | null {
   if (typeof data.reason === "string" && data.reason) parts.push(`motivo: ${data.reason}`);
   if (typeof data.newTotalCents === "number") parts.push(`nuevo total ${formatMXN(data.newTotalCents)}`);
   if (typeof data.sessionsClosed === "number") parts.push(`${data.sessionsClosed} sesión(es) cerrada(s)`);
+  if (data.purpose) parts.push(data.purpose === "invite" ? "invitación" : "restablecimiento");
+  if (data.by === "operator") parts.push("emitido por el operador");
   if (action === "attempt.closed" && data.source) parts.push(`origen: ${data.source}`);
   return parts.length ? parts.join(" · ") : null;
 }
