@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-12-02 (UTC, incremento «corte del día») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-12-02 (UTC, sondeo de sandbox Stripe) · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -8,7 +8,7 @@
 
 | # | Módulo | Estado | Evidencia principal |
 |---|---|---|---|
-| 0 | Viabilidad (sandbox del proveedor) | **ABIERTO · bloqueado por credencial** | `npm run stripe:probe` → `BLOQUEO: falta STRIPE_SECRET_KEY de prueba` (exit 2). Adaptador Stripe y sondeo listos. |
+| 0 | Viabilidad (sandbox del proveedor) | **ABIERTO · rieles probados en sandbox; falta alta completa y recorrido de la app con webhook** | 2026-12-02: cuenta conectada MX v2 creada; tarjeta débito $1,200 y SPEI $1,000 cobrados como cargo directo; eventos emitidos en la cuenta conectada; comisiones reales leídas. Ver «Módulo 0 · Evidencia de sandbox». |
 | 1 | Base técnica | Cerrado (local) | Migraciones, `.env.example`, `docker-compose.yml`, semilla de 2 comercios, CI (`.github/workflows/ci.yml`), build/tipos/lint/pruebas en verde |
 | 2 | Comercios y permisos | Cerrado (local) · integración Stripe pendiente de M0 | Pruebas M2 + E2E «alta de comercio nuevo» y «otro comercio no ve ventas ajenas» |
 | 3 | Ventas y apartados | Cerrado | 17 reglas puras + persistencia + vencimiento; E2E de validación y simulación |
@@ -24,6 +24,31 @@
 | 9 | Piloto y salida | Cerrado en entorno de pruebas · **cobros reales NO autorizados** | Staging HTTPS (Docker+Caddy), 11/11 E2E móviles con 2 comercios, ensayo worker caído, respaldo→restauración aislada→COINCIDEN, invariantes 0 |
 
 «Cerrado (local)» = verificado con base real de pruebas y simulador. **Una simulación demuestra lógica local; el cierre de integración exige evidencia del proveedor** (pendiente de M0).
+
+## Módulo 0 · Evidencia de sandbox (2026-12-02 UTC)
+
+Sandbox de Stripe del titular (`acct_1UiI…ZbR`), clave `sk_test_` en `.env.local` (no versionado), API `2026-11-18.endive`, SDK `stripe` 23.2.0. Cuenta conectada de prueba `acct_…sWwV` (`dashboard: full`, `fees_collector`/`losses_collector: stripe`, MX, MXN). **Evidencia del proveedor, no de producción.**
+
+| Criterio M0 | Comando / consulta | Resultado |
+|---|---|---|
+| Comercio conectado | `npm run stripe:probe` | Cuenta v2 creada y enlace de alta alojado (`connect.stripe.com/setup/…`) |
+| Tarjeta MXN, cargo directo | `npm run stripe:probe -- --account acct_…sWwV` → pago en Checkout alojado con 4000 0566 5566 5556 | Sesión `cs_…QzSY` `complete/paid` $1,200.00; cargo `ch_…MXh9` `succeeded`, Visa **débito** (emisor US), sin `on_behalf_of` ni `transfer_data` (cargo directo en la cuenta del comercio) |
+| SPEI MXN, una CLABE por venta | mismo sondeo (`customer_balance` + `mx_bank_transfer`, fondeo con `testHelpers.customers.fundCashBalance`) | CLABE emitida (…2465, CITI MEXICO); PaymentIntent `pi_…bP7k` `requires_action` → `succeeded` al fondear $1,000.00 |
+| Confirmación asíncrona | `GET /v1/events` con `Stripe-Account` | En la cuenta conectada: `checkout.session.completed`, `payment_intent.succeeded`, `charge.succeeded`, `customer_cash_balance_transaction.created` ×2, `charge.updated` (comisión, ~3 s después) |
+| Cuenta receptora identificada | campo `account` de cada evento | `acct_…sWwV` en todos los eventos |
+| Comisión SPEI | `balance_transaction` | **$8.12 sobre $1,000 = 0.7 % + IVA**: igual a la tarifa provisional del simulador |
+| Comisión tarjeta | `balance_transaction.fee_details` | `stripe_fee` $52.20 + `tax` $8.35 = $60.55 sobre $1,200; neto $1,139.45; disponible el 2026-12-09. $52.20 = 4.1 % + $3: el simulador usa 3.6 % + $3; la diferencia de 0.5 % coincide con la tarjeta de prueba emitida en EE. UU. (inferencia por aritmética; **validar con tarjeta MX y contrato**) |
+
+**Dudas abiertas resueltas:** (2) las cuentas v2 **sí emiten `account.updated` v1** y `capability.updated` en la cuenta conectada.
+
+**Hallazgos:**
+- Ambas capacidades (`card_payments`, `mx_bank_transfer_payments`) se solicitaron y aparecen **`restricted` (`requirements_past_due`)** porque el alta alojada no llegó a enviarse (`details_submitted: false`, dos intentos). Aun así el sandbox procesó tarjeta y SPEI: no tomarlo como comportamiento de producción. Duda (1) **parcialmente** resuelta: la capacidad SPEI existe y se puede solicitar en cuentas v2 MX con `dashboard: full`; falta verla `active`.
+- Primera clave restringida: `Permission denied… Accounts v2` primero porque el sandbox no era plataforma Connect (`non_connect_platform_accounts_v2_access_blocked`) y después porque el editor no concedió escritura en Accounts v2. Se usó `sk_test_` del sandbox.
+- Cuenta huérfana `acct_…FXdSg` creada por un sondeo que falló en el enlace de alta (defecto siguiente).
+
+**Defecto corregido (solo visible contra el proveedor):** `accountLinks.create` enviaba `use_case.account_onboarding.configurations`, campo que no existe en la API `2026-11-18` (`Unknown field`). Un `as any` ocultaba el error de tipos y el simulador no podía detectarlo. Se quitó el campo y el `as any` en `src/provider/stripe.ts` y `scripts/stripe-probe.ts`; ahora `tsc` valida esos parámetros.
+
+**Falta para cerrar M0/M6/M7:** alta completa (capacidades `active`), recorrido de la app con `PAYMENT_PROVIDER=stripe` + `stripe listen --events-from @accounts` (el webhook real llega a `/api/webhooks/provider`), escenarios de rechazo/3DS/abandono y SPEI inferior/excedente contra el sandbox.
 
 ## Módulo 0 · Viabilidad
 
@@ -138,7 +163,7 @@ Verificación: `npm run typecheck && npm run lint` limpios · `npm test` **53 pa
 
 ## Dependencias externas pendientes
 
-1. **Clave de sandbox de Stripe** (`rk_test_…`) y secreto de webhook de Connect → cierra M0 y la integración de M2/M4–M8.
+1. ~~Clave de sandbox de Stripe~~ (puesta el 2026-12-02). Pendiente: **completar el alta alojada** de la cuenta conectada de prueba y correr la app contra el sandbox con webhook.
 2. Confirmar en sandbox: `mx_bank_transfer_payments` en cuentas v2 MX con cargos directos; eventos de cuenta v2 (thin) vs `account.updated`; flujo de devolución SPEI al banco del cliente.
 3. Contrato y tarifas reales del proveedor (las del simulador son provisionales).
 4. Dominio público con HTTPS para un piloto con clientes reales (staging actual usa CA interna en `localhost`).

@@ -36,7 +36,7 @@ async function main() {
     } as any);
     const link = await s.v2.core.accountLinks.create({
       account: a.id,
-      use_case: { type: "account_onboarding", account_onboarding: { configurations: ["merchant"], refresh_url: "https://example.com/r", return_url: "https://example.com/ok" } as any },
+      use_case: { type: "account_onboarding", account_onboarding: { refresh_url: "https://example.com/r", return_url: "https://example.com/ok" } },
     });
     out.account = red(a.id);
     console.log("Cuenta creada:", a.id);

@@ -51,7 +51,7 @@ export class StripeProvider implements PaymentProvider {
   async createOnboardingLink(accountId: string, returnUrl: string, refreshUrl: string) {
     const l = await this.s.v2.core.accountLinks.create({
       account: accountId,
-      use_case: { type: "account_onboarding", account_onboarding: { configurations: ["merchant"], refresh_url: refreshUrl, return_url: returnUrl } as any },
+      use_case: { type: "account_onboarding", account_onboarding: { refresh_url: refreshUrl, return_url: returnUrl } },
     });
     return l.url;
   }
