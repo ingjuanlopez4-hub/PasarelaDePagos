@@ -12,6 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {actor.merchantName}
           </Link>
           <Link href="/app/ventas/nueva">Nueva venta</Link>
+          <Link href="/app/corte">Corte</Link>
           <Link href="/app/incidencias">Incidencias</Link>
           {actor.role === "owner" && <Link href="/app/bitacora">Bitácora</Link>}
           <Link href="/app/cuenta">Cuenta</Link>

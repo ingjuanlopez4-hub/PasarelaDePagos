@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-11-30 (UTC, incremento «cobranza de apartados») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-12-02 (UTC, incremento «corte del día») · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -20,6 +20,7 @@
 | 2+ | Control de acceso (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access.test.ts`) + 3 E2E (`tests/e2e/access.spec.ts`) en local y staging HTTPS |
 | 2++ | Enlaces de acceso: invitación y restablecimiento (incremento posterior) | Cerrado (local y staging) | 8 pruebas de integración (`tests/unit/access-links.test.ts`) + 2 E2E nuevos y 1 adaptado; staging 16/16 dos veces |
 | 8+ | Cobranza de apartados (incremento posterior) | Cerrado (local y staging) | `collections.test.ts` (6) + `simulator.test.ts` (2) + 2 E2E; staging 18/18 tres veces |
+| 8++ | Corte del día (incremento posterior) | Cerrado (local y staging) | `daily-close.test.ts` (3) + 2 E2E (`close.spec.ts`); staging 20/20 dos veces; cuadre contra SQL en staging |
 | 9 | Piloto y salida | Cerrado en entorno de pruebas · **cobros reales NO autorizados** | Staging HTTPS (Docker+Caddy), 11/11 E2E móviles con 2 comercios, ensayo worker caído, respaldo→restauración aislada→COINCIDEN, invariantes 0 |
 
 «Cerrado (local)» = verificado con base real de pruebas y simulador. **Una simulación demuestra lógica local; el cierre de integración exige evidencia del proveedor** (pendiente de M0).
@@ -53,6 +54,23 @@
 | Incidencias registradas en staging | consulta a `incidents` | 1 abierta: excedente SPEI $250.00 (creado a propósito por el E2E «Portón», con referencia `PORTON-EXTRA`) |
 | Guía de caja y pausa de enlaces | `docs/GUIA_CAJA.md`, `docs/OPERACION.md` | Pausa verificada por E2E «pausar enlaces bloquea cobros y se reanuda» |
 | Autorización para cobros reales | — | **Pendiente del titular.** No se activó nada. |
+
+## Incremento posterior · Corte del día (2026-12-02 UTC)
+
+Antes de empezar se unió a `main` la rama `verificacion/reanudacion` (merge `70f93fe`; conflicto solo en la línea de fecha de PROGRESO.md) y se re-verificó `main`: typecheck, lint y `npm test` 69/69.
+
+| Comportamiento | Evidencia |
+|---|---|
+| Página **Corte** (`/app/corte?fecha=AAAA-MM-DD`, propietario y vendedor): movimientos confirmados del día local del comercio, por método (débito, crédito, SPEI; «tarjeta sin tipo» solo si existe) con abonos, bruto, comisión y neto | `daily-close.test.ts` › desglose exacto ($1,200 débito; $3,500 crédito; $1,000 SPEI) + E2E |
+| Por vendedor (quien creó la venta), ordenado por importe; la suma de vendedores y de canales = bruto del día | `daily-close.test.ts` |
+| Devoluciones y disputas del día restan; totales **idénticos** a `merchantSummary` del mismo día y a la suma de la columna neto del CSV | `daily-close.test.ts` (devolución de $200 con reducción de precio) |
+| Día local, no UTC (23:30 del 29 en CDMX va al 29); aislado por comercio; fecha inválida (`2026-02-30`, `29/11/2026`, inyección) → `invalid_date` y la página muestra hoy con aviso | `daily-close.test.ts` + E2E |
+| Navegación de días, imprimir, CSV del día solo para propietario | E2E `close.spec.ts` (vendedora no ve exportar; Roble no ve cobros de La Forja) |
+| Cuadre en staging con datos acumulados | script en el contenedor: El Roble 24 abonos $61,200.00, La Forja 19 abonos $18,300.00 = consulta SQL directa a `money_movements`; canales suman el bruto; neto = resumen |
+
+**Defecto encontrado y corregido (en la prueba):** la 2.ª corrida en staging falló porque ventas «Reja corte…» de la corrida anterior también coincidían con el enlace «Corte» del menú (modo estricto de Playwright). Ahora la prueba usa coincidencia exacta; staging verde dos veces seguidas.
+
+Verificación: typecheck y lint limpios · `npm test` **72 passed** · build ok · E2E local **20 passed** · staging HTTPS **20 passed** ×2 · `ops.spec.ts` **1 passed** · invariantes **0** · `/api/health` `ok`.
 
 ## Incremento posterior · Cobranza de apartados (2026-11-30 UTC)
 
@@ -163,7 +181,7 @@ Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `n
 - **Porcentaje del anticipo** redondeado una sola vez (medio hacia arriba) y mostrado antes de crear la venta.
 - **Devoluciones** consumen primero excedente no aplicado y luego lo aplicado; con «reducir precio» generan el ajuste comercial correspondiente.
 - **Disputa perdida** revierte lo aplicado (saldo vuelve a exigirse); ganada se cierra sin efecto.
-- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`. Enlaces de acceso: tag `enlaces-acceso`. Cobranza: tag `cobranza`.
+- Commits: los módulos 1–8 se construyeron como un incremento integrado (dependencias cruzadas); punto de recuperación: tag `modulos-1-8`. M9: tag `modulo-9`. Control de acceso: tag `control-acceso`. Enlaces de acceso: tag `enlaces-acceso`. Cobranza: tag `cobranza`. Corte del día: tag `corte-del-dia`.
 
 ## Defectos encontrados y corregidos (con prueba que los detecta)
 
