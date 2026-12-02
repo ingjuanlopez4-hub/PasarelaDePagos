@@ -48,6 +48,8 @@ Sandbox de Stripe del titular (`acct_1UiI…ZbR`), clave `sk_test_` en `.env.loc
 
 **Defecto corregido (solo visible contra el proveedor):** `accountLinks.create` enviaba `use_case.account_onboarding.configurations`, campo que no existe en la API `2026-11-18` (`Unknown field`). Un `as any` ocultaba el error de tipos y el simulador no podía detectarlo. Se quitó el campo y el `as any` en `src/provider/stripe.ts` y `scripts/stripe-probe.ts`; ahora `tsc` valida esos parámetros.
 
+**Alta alojada (4 intentos, sin éxito):** con enlaces nuevos cada vez (`collection_options.fields: eventually_due`), incluso en ventana privada de Firefox, la cuenta no recibió **ningún** dato: 0 eventos en la cuenta conectada tras cada intento, 24 requisitos `past_due` con `awaiting_action_from: user` (incluye `representative.verification.proof_of_liveness`), `details_submitted: false`. La plataforma **no puede** completar los datos por API: `forbidden … the Account was onboarded via an Account Link` (correcto para `dashboard: full`). Siguiente intento: capturas de cada pantalla del alta para ubicar dónde se pierde (hipótesis: primera pantalla de correo/inicio de sesión de Stripe).
+
 **Falta para cerrar M0/M6/M7:** alta completa (capacidades `active`), recorrido de la app con `PAYMENT_PROVIDER=stripe` + `stripe listen --events-from @accounts` (el webhook real llega a `/api/webhooks/provider`), escenarios de rechazo/3DS/abandono y SPEI inferior/excedente contra el sandbox.
 
 ## Módulo 0 · Viabilidad
@@ -193,7 +195,7 @@ Evidencia **local (base real + simulador)**, ejecutada de nuevo; nada de esto es
 
 ## Siguiente acción
 
-Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `npm run stripe:probe -- --account acct_…`, configurar el webhook de Connect y repetir `npm test` + E2E con `PAYMENT_PROVIDER=stripe` sobre el entorno de pruebas. Registrar IDs redactados aquí y cerrar M0/M6/M7.
+**Al reanudar (2026-12-02):** (1) repetir el alta de `acct_…sWwV` tomando captura de cada pantalla; (2) en paralelo, correr la app contra el sandbox (`PAYMENT_PROVIDER=stripe`, `stripe listen --events-from @accounts --forward-to localhost:3000/api/webhooks/provider`): el sandbox cobra aun con la cuenta restringida; (3) rotar la `sk_test_` al cerrar M0. Antes (histórico): con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `npm run stripe:probe -- --account acct_…`, configurar el webhook de Connect y repetir `npm test` + E2E con `PAYMENT_PROVIDER=stripe` sobre el entorno de pruebas. Registrar IDs redactados aquí y cerrar M0/M6/M7.
 
 ## Decisiones
 
