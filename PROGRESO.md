@@ -127,6 +127,27 @@ Verificación: `npm run typecheck && npm run lint` limpios · `npm test` **53 pa
 5. Un recorrido en teléfono físico (hecho en emulación Pixel 7).
 6. **Autorización del titular** para habilitar cobros reales.
 
+## Reanudación 2026-11-30 · re-verificación desde clon limpio
+
+**Contexto:** al reanudar, otra sesión de Claude Code estaba editando el árbol principal (`main`, cambios sin commit de control de acceso: baja de integrantes, límite de intentos de inicio de sesión, cambio de contraseña, bitácora; `migrations/002_access_control.sql`, `tests/*/access.*`). Para no pisar su trabajo ni su base, esta verificación corrió en un **worktree aislado** (`../PAGOS-verif`, rama `verificacion/reanudacion`, desde `01a4c3e`) con bases propias `pagos_verif`, `pagos_verif_test`, `pagos_verif_e2e` y puertos 3300/3310. **El trabajo de control de acceso no está verificado aquí**; se entregó y verificó después (tag `control-acceso`, ver su sección). Rama unida a `main` el 2026-12-02.
+
+Evidencia **local (base real + simulador)**, ejecutada de nuevo; nada de esto es evidencia del proveedor:
+
+| Criterio | Comando | Resultado |
+|---|---|---|
+| M1 clon limpio → app + base, 2 comercios | `npm ci` · `npm run db:migrate` · `npm run db:seed` | 405 paquetes; `001_base.sql` aplicada; El Roble y La Forja con 2 usuarios cada uno |
+| M1 tipos, lint, pruebas, compilación | `npm run typecheck` · `npm run lint` · `npx vitest run` · `npm run build` | OK · OK · **45/45** · build OK |
+| M2–M9 recorrido móvil (Pixel 7) | `E2E_PORT=3310 E2E_DATABASE_URL=…/pagos_verif_e2e npx playwright test tests/e2e/pilot.spec.ts` | **11/11** |
+| Aceptación: cotejo en base | consulta a `sale_balances` + `money_movements` | «Puerta de pino»: débito 1,200 + SPEI 1,000 + crédito 2,600 → 3 abonos, 3 comprobantes, saldo 0, en verificación 0. «Puerta contado»: 1 abono, 1 comprobante |
+| Aceptación: SPEI duplicado + tarjeta omitida → conciliación | `npx vitest run tests/unit/flows.test.ts -t "aceptación"` | 3/3 |
+| Restauración aislada con 2 comercios | `pg_dump` de `pagos_verif_e2e` → `postgres:17-alpine --network none` → `deploy/staging/balances.sql` en ambos | dump 78,369 bytes; 19/19 filas **COINCIDEN** (2 comercios, 7 comprobantes, 1 devolución, 1 incidencia de excedente abierta, 29 eventos, 0 pendientes) |
+| Invariantes contables | `deploy/staging/invariants.sql` en origen y restaurada | 0 violaciones |
+| Ensayo con worker caído en staging HTTPS | — | **No se repitió** (habría compartido el staging con la otra sesión). Vigente la evidencia del 2026-11-30 arriba; la recuperación del evento omitido sí se repitió en la prueba de aceptación |
+
+**Defecto encontrado y corregido:** `tests/e2e/global-setup.ts` creaba siempre `pagos_e2e` sin importar `E2E_DATABASE_URL`. Con otra base, el E2E fallaba con `database "pagos_verif_e2e" does not exist` (reproducido al borrar la base). Causa: nombre fijo en el código. Corrección: el nombre se toma de la URL y debe terminar en `_e2e`. Repetido tras borrar la base: se crea y pasan 11/11.
+
+**M0 sigue bloqueado:** `STRIPE_SECRET_KEY` y `STRIPE_WEBHOOK_SECRET` vacías; Stripe CLI no instalada; el conector de Stripe requiere autenticación del titular. No se buscaron claves en otros lugares.
+
 ## Siguiente acción
 
 Con la clave de sandbox: `npm run stripe:probe`, completar el alta de prueba, `npm run stripe:probe -- --account acct_…`, configurar el webhook de Connect y repetir `npm test` + E2E con `PAYMENT_PROVIDER=stripe` sobre el entorno de pruebas. Registrar IDs redactados aquí y cerrar M0/M6/M7.
