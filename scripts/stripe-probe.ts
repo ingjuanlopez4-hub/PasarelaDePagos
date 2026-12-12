@@ -9,6 +9,7 @@
  */
 import "../src/lib/load-env";
 import Stripe from "stripe";
+import { parseArgs } from "node:util";
 
 const key = process.env.STRIPE_SECRET_KEY ?? "";
 if (!/^(sk|rk)_test_/.test(key)) {
@@ -17,14 +18,16 @@ if (!/^(sk|rk)_test_/.test(key)) {
 }
 const s = new Stripe(key);
 const red = (id?: string | null) => (id ? `${id.slice(0, id.indexOf("_") + 1)}…${id.slice(-4)}` : null);
-const arg = (n: string) => {
-  const i = process.argv.indexOf(n);
-  return i > 0 ? process.argv[i + 1] : undefined;
-};
 const out: Record<string, unknown> = { at: new Date().toISOString(), apiVersion: (s as any).getApiField?.("version") ?? "sdk-default" };
 
 async function main() {
-  let account = arg("--account");
+  const { values: { account, status, resume }, tokens } = parseArgs({
+    options: { account: { type: "string" }, status: { type: "boolean" }, resume: { type: "boolean" } },
+    tokens: true,
+  });
+  if (tokens.length && (!/^acct_[a-zA-Z0-9]+$/.test(account ?? "") || tokens.length !== (status || resume ? 2 : 1))) {
+    throw new Error("Usa --account acct_… con una sola opción --status o --resume");
+  }
   if (!account) {
     const a = await s.v2.core.accounts.create({
       display_name: "Carpintería sandbox",
@@ -49,6 +52,20 @@ async function main() {
   const caps = acc.configuration?.merchant?.capabilities ?? {};
   out.account = red(account);
   out.capabilities = { card_payments: caps.card_payments?.status, mx_bank_transfer_payments: caps.mx_bank_transfer_payments?.status };
+  if (status || resume) {
+    const legacy = await s.accounts.retrieve(account);
+    out.detailsSubmitted = legacy.details_submitted;
+    out.pastDue = legacy.requirements?.past_due?.length;
+    console.log(JSON.stringify(out, null, 2));
+    if (resume) {
+      const link = await s.v2.core.accountLinks.create({
+        account,
+        use_case: { type: "account_onboarding", account_onboarding: { refresh_url: "https://example.com/r", return_url: "https://example.com/ok" } },
+      });
+      console.log("Enlace privado de prueba:", link.url);
+    }
+    return;
+  }
   const opt = { stripeAccount: account };
 
   // Riel 1: tarjeta con Checkout alojado como cargo directo en la cuenta conectada.

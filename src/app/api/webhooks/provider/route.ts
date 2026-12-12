@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   try {
     ev = p.verifyWebhook(raw, req.headers.get("stripe-signature"));
   } catch {
-    return NextResponse.json({ error: "firma inválida" }, { status: 400 });
+    return NextResponse.json({ error: "evento o firma inválidos" }, { status: 400 });
   }
   try {
     const r = await ingestEvent(env.provider, ev);

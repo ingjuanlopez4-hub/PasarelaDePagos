@@ -19,9 +19,11 @@ import type {
 export class StripeProvider implements PaymentProvider {
   readonly name = "stripe" as const;
   private s: Stripe;
+  private readonly live: boolean;
 
   constructor(secretKey = env.stripeSecretKey) {
     if (!secretKey) throw new Error("STRIPE_SECRET_KEY no configurada");
+    this.live = /^(sk|rk)_live_/.test(secretKey);
     this.s = new Stripe(secretKey, { maxNetworkRetries: 2, timeout: 20000 });
   }
 
@@ -203,6 +205,7 @@ export class StripeProvider implements PaymentProvider {
   verifyWebhook(rawBody: string, sig: string | null): VerifiedEvent {
     if (!sig) throw new Error("Falta Stripe-Signature");
     const ev = this.s.webhooks.constructEvent(rawBody, sig, env.stripeWebhookSecret);
+    if (ev.livemode !== this.live) throw new Error("Entorno de Stripe incorrecto");
     return { id: ev.id, type: ev.type, account: ev.account ?? null, object: ev.data.object as any, raw: ev };
   }
 

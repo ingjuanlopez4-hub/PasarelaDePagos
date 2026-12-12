@@ -72,9 +72,11 @@ Automatizado: `npm test -- -t "aceptación"` (incluye confirmación SPEI duplica
 
 1. Crea un **sandbox** de Stripe (no uses el modo prueba compartido ni claves live). Genera una clave restringida `rk_test_…` con permisos de Connect, Checkout, PaymentIntents, Customers, Refunds, Disputes y Balance.
 2. En `.env.local`: `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY=rk_test_…`.
+   Para una cuenta existente, usa `npm run stripe:probe -- --account acct_… --status` para consultar requisitos y capacidades. Sustituye `--status` por `--resume` para generar un enlace privado de alta. Ambas opciones evitan crear cuentas o iniciar pagos. Sin esas opciones, el sondeo inicia las operaciones descritas a continuación.
+
 3. `npm run stripe:probe` → crea una cuenta conectada MX y muestra el enlace de alta. Completa el alta con datos de prueba.
 4. `npm run stripe:probe -- --account acct_…` → prueba tarjeta (Checkout) y SPEI (`fundCashBalance`) e imprime IDs redactados y comisiones. Pega el JSON en PROGRESO.md.
-5. Configura un endpoint de webhook **de Connect** hacia `https://<tu-dominio>/api/webhooks/provider` (o `stripe listen --forward-connect-to localhost:3000/api/webhooks/provider`) con los eventos `checkout.session.*`, `payment_intent.*`, `charge.*`, `refund.*`, `charge.dispute.*`, `customer_cash_balance_transaction.created`, `account.updated`; copia `whsec_…` a `STRIPE_WEBHOOK_SECRET`.
+5. Configura un endpoint de webhook **de Connect** hacia `https://<tu-dominio>/api/webhooks/provider` (o `stripe listen --events-from @accounts --forward-connect-to http://127.0.0.1:3000/api/webhooks/provider`) con los eventos `checkout.session.*`, `payment_intent.*`, `charge.*`, `refund.*`, `charge.dispute.*`, `customer_cash_balance_transaction.created`, `account.updated`; copia `whsec_…` a `STRIPE_WEBHOOK_SECRET`.
 
 ## Seguridad
 
@@ -85,3 +87,15 @@ Automatizado: `npm test -- -t "aceptación"` (incluye confirmación SPEI duplica
 - Límite de intentos de inicio de sesión (5 por correo, 30 por IP, ventana de 15 min); la IP se toma de la última entrada de `X-Forwarded-For` que agrega el proxy.
 - Invitación y restablecimiento por enlace de un solo uso (256 bits, solo se guarda su hash, 72 h / 24 h, emitir otro anula el anterior); baja de integrantes con cierre inmediato de sesiones; cambio de contraseña cierra las demás sesiones; bitácora visible para el propietario.
 - Claves `sk_live_`/`rk_live_` se rechazan salvo `LIVE_PAYMENTS_AUTHORIZED=true` (requiere autorización del titular).
+
+### Verificar Connect sin efectuar un pago
+
+Usa una base local vacía y migrada para esta prueba. Inicia el listener del paso 5 con la misma cuenta de sandbox, limita los eventos con `--events checkout.session.expired` y configura el secreto que muestra solo en el entorno del servidor. Inicia la aplicación y el worker contra la base aislada con el proveedor Stripe.
+
+Crea una sesión de Checkout de prueba en la cuenta conectada desde el SDK, fuera de la aplicación, y expira esa misma sesión con `checkout.sessions.expire` usando la misma opción `stripeAccount`. El listener debe registrar HTTP 200. Comprueba que haya un evento procesado en `provider_events`, un trabajo terminado en `jobs`, una incidencia `unmatched` en `incidents` y cero filas en `money_movements`. Detén el listener al terminar. El caso automatizado con firma local se ejecuta con `npm test -- tests/unit/stripe.test.ts`.
+
+### SPEI parcial y excedente en el sandbox
+
+Ejecuta `npm run stripe:spei -- acct_…` con el identificador completo de una cuenta conectada MX de sandbox y una clave de prueba `sk_test_` en el entorno. Cada ejecución crea un cliente y una solicitud SPEI nuevos en Stripe. No requiere una venta local. Usa únicamente el sandbox dedicado.
+
+El sondeo solicita 500 MXN y simula dos transferencias con el adaptador de la aplicación. La salida está en centavos. Con 200 MXN espera 300 pendientes y cero disponibles. Tras otros 350 MXN exige 550 depositados, 500 recibidos y 50 disponibles. Si los saldos no coinciden tras 15 consultas por etapa, termina con código 1. El sondeo no comprueba la contabilización local ni crea un comprobante de venta.

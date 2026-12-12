@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "stripe:probe": "tsx scripts/stripe-probe.ts",
+    "stripe:spei": "tsx scripts/stripe-spei.ts",
     "pilot": "tsx scripts/pilot.ts"
   },
   "dependencies": {

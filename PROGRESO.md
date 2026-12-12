@@ -1,6 +1,6 @@
 # PROGRESO · Cobros y apartados (piloto)
 
-Última actualización: 2026-12-02 (UTC, sondeo de sandbox Stripe) · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
+Última actualización: 2026-12-12 (UTC, sondeo de sandbox Stripe) · Rama `main` · Proveedor activo: **simulador local** (`PAYMENT_PROVIDER=simulator`)
 
 > **Activación de cobros reales: NO autorizada.** El código bloquea claves `sk_live_`/`rk_live_` salvo que `LIVE_PAYMENTS_AUTHORIZED=true`, y esa variable solo la habilita el titular.
 
@@ -54,7 +54,7 @@ Sandbox de Stripe del titular (`acct_1UiI…ZbR`), clave `sk_test_` en `.env.loc
 
 ## Módulo 0 · Viabilidad
 
-**Qué se probó:** nada contra Stripe — no hay credenciales de prueba en este equipo (`env | grep STRIPE` vacío; Stripe CLI no instalada). No se buscaron ni reutilizaron claves de otros proyectos.
+ **Estado inicial histórico (superado en diciembre):** nada contra Stripe — no hay credenciales de prueba en este equipo (`env | grep STRIPE` vacío; Stripe CLI no instalada). No se buscaron ni reutilizaron claves de otros proyectos.
 
 **Qué quedó listo para retomarlo:**
 - `src/provider/stripe.ts`: Accounts v2 (`dashboard: full`, `fees_collector/losses_collector: stripe`, capacidades `card_payments` y `mx_bank_transfer_payments`), cargos directos con `Stripe-Account`, Checkout alojado (`allowed_payment_method_types: ['card']`, API `2026-11-18`), SPEI por `customer_balance` + `mx_bank_transfer` con **un Customer por venta → una CLABE por venta**, reembolsos, disputas, comisión vía `balance_transaction`, simulación SPEI con `testHelpers.customers.fundCashBalance`.
@@ -233,3 +233,44 @@ Evidencia **local (base real + simulador)**, ejecutada de nuevo; nada de esto es
 - Sin proxy delante (desarrollo), `X-Forwarded-For` lo controla el cliente y el límite por IP se puede eludir; el límite por correo se mantiene. En staging/producción Caddy fija la cabecera.
 - Devolución de saldo SPEI del cliente a su banco: manual (incidencia con nota) hasta validar flujo en sandbox.
 - Prueba en teléfono físico: hecha en Chrome con emulación Pixel 7; falta un recorrido en dispositivo real (requiere a una persona).
+
+### M0 · Verificación del 12 de diciembre de 2026
+
+| Criterio | Prueba | Esperado y observado | Estado | Evidencia |
+| --- | --- | --- | --- | --- |
+| Consultar alta existente | npm run stripe:probe -- --account acct_… --status | Estado sin iniciar pagos | Aprobado | 24 vencidos, detailsSubmitted=false, ambas capacidades restricted |
+| Retomar alta | Mismo comando con --resume | Enlace nuevo para la cuenta existente | Aprobado | Stripe devolvió URL privada, omitida |
+| Rechazar entrada incompleta | npm run stripe:probe -- --resume | Salida 1 sin crear cuenta | Aprobado | Solicita --account |
+| Webhook de Connect | npm test -- tests/unit/stripe.test.ts | Evento sintético firmado de otro entorno, antes 200, ahora 400. Cuerpo alterado 400. Dos entregas válidas dejan una fila | Aprobado | SDK de Stripe y PostgreSQL de prueba |
+| Alta y abono de extremo a extremo | Completar alta alojada y recibir evento desde Stripe CLI | Se necesitan dos capacidades activas y un solo abono | Pendiente | Falta intervención del titular y prueba del webhook desde Stripe |
+
+Comprobaciones locales aprobadas con npm test (73), npm run typecheck, npm run lint y npm run build. El simulador sigue activo.
+
+### M0 · Entrega de Connect comprobada el 12 de diciembre de 2026
+
+Stripe CLI recibió desde la cuenta conectada del sandbox un evento real de prueba `checkout.session.expired` a las 11:17:08, hora de Mazatlán. Se usaron Next en el puerto local 3987, PostgreSQL aislado y el worker de la aplicación. El recorrido se documenta en README.
+
+| Criterio | Prueba | Esperado y observado | Estado | Evidencia |
+| --- | --- | --- | --- | --- |
+| Firma obligatoria | POST sin firma | HTTP 400 | Aprobado | Respuesta de Next |
+| Entrega desde Stripe | Crear y expirar Checkout sin venta asociada | HTTP 200 | Aprobado | Stripe CLI, POST /api/webhooks/provider |
+| Procesamiento | Ejecutar drain() | Un trabajo terminado, una incidencia, cero movimientos | Aprobado | PostgreSQL, processed=true, jobs=1, incidents=1, movements=0 |
+| Alta y cobro asociado a venta | Consultar cuenta y completar alta alojada | Se esperan capacidades activas | Pendiente | details_submitted=false, 24 requisitos vencidos |
+
+La revisión independiente del cambio inicial de CLI y firma no detectó bloqueos. La sesión expirada comprueba el transporte y el tratamiento de eventos sin venta. Sigue pendiente verificar el abono de una venta desde Stripe.
+
+### M0 y M7 · SPEI parcial y excedente en Stripe Sandbox
+
+Prueba directa de `StripeProvider` con `npm run stripe:spei -- acct_…` sobre una solicitud por 500 MXN. Importes de la evidencia en centavos.
+
+| Criterio | Prueba | Esperado y observado | Estado | Evidencia |
+| --- | --- | --- | --- | --- |
+| Depósito inferior | Simular 200 MXN | 300 MXN pendientes, sin saldo disponible | Aprobado | open, remaining=30000, available=0 |
+| Excedente | Simular otros 350 MXN | 500 MXN recibidos y 50 disponibles | Aprobado | succeeded, funded=55000, received=50000, available=5000 |
+| Validación local | Sin cuenta y con clave ficticia live | Rechazo antes de contactar al proveedor | Aprobado | Salida 1 en ambos casos |
+
+El sondeo no modifica las restricciones de la cuenta. Queda por probar la venta de la aplicación, el abono y el comprobante contra Stripe cuando el alta permita iniciar pagos.
+
+El segundo recorrido SPEI reprodujo ambos saldos con la aserción estricta del parcial. Revisión estática independiente aprobada tras corregir esa aserción. Pasaron npm test (73), npm run typecheck, npm run lint y git diff --check.
+
+El alta en Chrome aislado llegó a connect.stripe.com. Tras esperar 60 segundos había tres marcos y ningún control visible en el documento principal. No se verificó el contenido interno de los marcos ni se enviaron datos. La consulta del sandbox mostró 24 requisitos vencidos, entre ellos la verificación de presencia del representante y la aceptación de términos.
